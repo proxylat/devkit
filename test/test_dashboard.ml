@@ -57,10 +57,11 @@ let merge_basic () =
   | _ -> Alcotest.fail "github should be Manual"
 ;;
 
-let winget_artifact_dropped () =
+let winget_section_kept () =
   let manifest = [ { name = "winget"; items = [ item Winget "Foo.Bar" ] } ] in
   let sections = Dashboard.build_sections [] manifest None in
-  Alcotest.(check int) "dropped" 0 (List.length sections)
+  Alcotest.(check int) "one section" 1 (List.length sections);
+  Alcotest.(check string) "name" "winget" (List.hd sections).name
 ;;
 
 let show_fallback () =
@@ -500,7 +501,7 @@ let () =
     "dashboard"
     [ ( "merge"
       , [ Alcotest.test_case "basic" `Quick merge_basic
-        ; Alcotest.test_case "winget artifact dropped" `Quick winget_artifact_dropped
+        ; Alcotest.test_case "winget section kept" `Quick winget_section_kept
         ; Alcotest.test_case "show fallback" `Quick show_fallback
         ; Alcotest.test_case "show fallback many" `Quick show_fallback_many
         ; Alcotest.test_case "basename match" `Quick basename_match

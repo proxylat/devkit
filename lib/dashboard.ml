@@ -116,8 +116,6 @@ let subset (small : string list) (big : string list) : bool =
     3. The manifest sections minus their updated and installed items.
     4. "Installed": the manifest items already at their latest version,
        trailing the table so the run ends on green.
-    A manifest section literally named "winget" is dropped (it is a
-    leftover artifact, never real content).
 
     Rows with an [upstream] pin — plus forge rows (GitHub, GitLab,
     Forgejo), self-pinned to their own id — compare against the
@@ -466,9 +464,7 @@ let build_sections
   if done_items <> []
   then
     sections := !sections @ [ { name = "Installed"; items = (done_items : item list) } ];
-  List.filter
-    (fun (sec : section) -> String.lowercase_ascii sec.name <> "winget")
-    !sections
+  !sections
 ;;
 
 (** Plain-text dashboard, copyable with the terminal's native scroll.
