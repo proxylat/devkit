@@ -2,7 +2,9 @@
 
     The manifest is TOML: an optional top-level [winget_path] plus a
     [[section]] array, each section holding a [name] and a [package]
-    array of [{ id }] tables with optional version fields. The id carries
+    array of [{ id }] tables with optional version fields. Each package
+    accepts the [[section.package]] header or the one-line inline form
+    [package = \[ { id = "..." }, ... \]]. The id carries
     its own source, first match wins: a github.com URL canonicalizes to
     its [owner/repo]; a gitlab.com or codeberg.org URL infers its forge
     the same way; any other URL is a plain link; [prefix:name] is

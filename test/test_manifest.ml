@@ -175,6 +175,40 @@ let malformed () =
   Alcotest.(check int) "no warnings" 0 (List.length r.warnings)
 ;;
 
+let inline_tables () =
+  (* The compact form parses exactly like [[section.package]] rows. *)
+  let r =
+    parse
+      "[[section]]\n\
+       name = \"Setup\"\n\
+       package = [\n\
+      \  { id = \"7zip.7zip\" },\n\
+      \  { id = \"git.git\", upstream = \"git/git\" },\n\
+       ]\n"
+  in
+  Alcotest.(check int) "no warnings" 0 (List.length r.warnings);
+  (match r.sections with
+   | [ sec ] ->
+     (match sec.items with
+      | [ a; b ] ->
+        Alcotest.(check bool) "first typ" true (a.typ = Winget);
+        Alcotest.(check string) "first id" "7zip.7zip" a.value;
+        Alcotest.(check string) "second id" "git.git" b.value;
+        Alcotest.(check string) "second upstream" "git/git" b.upstream
+      | _ -> Alcotest.fail "expected two items")
+   | _ -> Alcotest.fail "expected one section");
+  (* Single-line arrays work too. *)
+  let one = parse "[[section]]\nname = \"t\"\npackage = [ { id = \"o/r\" } ]\n" in
+  match one.sections with
+  | [ sec ] ->
+    (match sec.items with
+     | [ it ] ->
+       Alcotest.(check bool) "github typ" true (it.typ = GitHub);
+       Alcotest.(check string) "id" "o/r" it.value
+     | _ -> Alcotest.fail "expected one item")
+  | _ -> Alcotest.fail "expected one section"
+;;
+
 let sources () =
   let r =
     parse
@@ -376,6 +410,7 @@ let () =
         ; Alcotest.test_case "pm gone" `Quick pm_gone
         ; Alcotest.test_case "skips" `Quick skips
         ; Alcotest.test_case "malformed" `Quick malformed
+        ; Alcotest.test_case "inline tables" `Quick inline_tables
         ; Alcotest.test_case "sources" `Quick sources
         ; Alcotest.test_case "quarantine" `Quick quarantine
         ; Alcotest.test_case "effective upstream" `Quick effective_upstream_self_pin
