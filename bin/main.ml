@@ -132,7 +132,10 @@ let export_cmd =
     Cmdliner.Arg.(
       value
       & opt (list string) []
-      & info [ "only" ] ~docv:"PM,..." ~doc:"export only these package managers")
+      & info
+          [ "only" ]
+          ~docv:"PM,..."
+          ~doc:"export only these package managers ('all' = every source)")
   in
   let except =
     Cmdliner.Arg.(

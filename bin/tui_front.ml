@@ -113,6 +113,7 @@ let kind_of : Manifest.item_type -> string = function
   | Manifest.Forgejo _ -> "forgejo"
   | Manifest.Url -> "url"
   | Manifest.Registry -> "registry"
+  | Manifest.Curl _ -> "curl"
   | Manifest.Pm s -> s
 ;;
 
@@ -146,6 +147,17 @@ let press_enter ~draw (deps : Install.deps) (st : Tui.state) : Tui.state Lwt.t =
             (kind_of item.Manifest.typ)
             item.Manifest.value
             update))
+  | Tui.Do_run item ->
+    draw (Tui.set_message st ("running " ^ item.Manifest.value ^ " ..."))
+    >>= fun () ->
+    (* Let the repaint reach the screen before the blocking call. *)
+    Lwt.pause ()
+    >>= fun () ->
+    Lwt.return
+      (Tui.apply_outcome
+         st
+         item.Manifest.value
+         (Install.install deps (kind_of item.Manifest.typ) item.Manifest.value false))
   | Tui.Do_open (item, url) ->
     (match deps.Install.open_browser url with
      | Ok () ->
