@@ -13,12 +13,24 @@
     - [--new] appends every newly-detected app.
     - [winget show] enrichment runs on up to 8 domains (see
       [Dashboard.build_sections]); [ensure] never downloads off Windows.
-    - pm order: [winget; npm; pipx; uv; cargo; gitlab; forgejo; registry]. *)
+    - pm order: [winget; npm; pipx; uv; cargo; pacman; apt; gitlab; forgejo; registry]. *)
 
 open Manifest
 open Dashboard
 
-let pm_order = [ "winget"; "npm"; "pipx"; "uv"; "cargo"; "gitlab"; "forgejo"; "registry" ]
+let pm_order =
+  [ "winget"
+  ; "npm"
+  ; "pipx"
+  ; "uv"
+  ; "cargo"
+  ; "pacman"
+  ; "apt"
+  ; "gitlab"
+  ; "forgejo"
+  ; "registry"
+  ]
+;;
 
 type fs =
   { read_file : string -> string option
@@ -594,6 +606,7 @@ let run_export
   if s.sources_error <> ""
   then [ "  error: " ^ s.sources_error ]
   else (
+    let only = if List.mem "all" only then order_for tools else only in
     let keep pm = (only = [] || List.mem pm only) && not (List.mem pm except) in
     (* Registry rows are discovery-only: no stable id to write back. *)
     let reg_skipped =

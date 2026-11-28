@@ -496,6 +496,27 @@ let reg_orphan_suppressed () =
   | _ -> Alcotest.fail "covered orphan should not duplicate"
 ;;
 
+let curl_stays_manual () =
+  (* A scan hit on the shell word must not rescue a curl row: its
+     candidates are empty, so it stays Manual. *)
+  let spec = Manifest.{ flags = [ "-fsSL" ]; url = "https://x/i"; shell = Some "bash" } in
+  let manifest =
+    [ { name = "tools"; items = [ item (Manifest.Curl spec) "-fsSL https://x/i | bash" ] }
+    ]
+  in
+  let apps = [ Dashboard.{ name = "bash"; version = "5.2"; pm = "npm" } ] in
+  let sections = Dashboard.build_sections apps manifest None in
+  match sections with
+  | [ sec ] ->
+    (match sec.items with
+     | [ it ] ->
+       (match it.status with
+        | Manual -> ()
+        | _ -> Alcotest.fail "curl row stays Manual")
+     | _ -> Alcotest.fail "expected one item")
+  | _ -> Alcotest.fail "expected one section"
+;;
+
 let () =
   Alcotest.run
     "dashboard"
@@ -521,6 +542,7 @@ let () =
         ; Alcotest.test_case "registry orphan suppressed" `Quick reg_orphan_suppressed
         ; Alcotest.test_case "PATH probe rescue" `Quick path_probe_rescue
         ; Alcotest.test_case "PATH probe miss" `Quick path_probe_miss
+        ; Alcotest.test_case "curl stays manual" `Quick curl_stays_manual
         ] )
     ; ( "render"
       , [ Alcotest.test_case "exact fixture" `Quick render_fixture

@@ -65,6 +65,50 @@ let cargo () =
     (Inventory.parse_cargo "ripgrep v14.1.0:\n    rg\nfd-find v10.2.0:\n    fd\n")
 ;;
 
+let pacman () =
+  check_apps
+    "pacman rows"
+    [ Dashboard.{ name = "neovim"; version = "0.10.4-1"; pm = "pacman" }
+    ; Dashboard.{ name = "fsearch-git"; version = "1.2.0.r1.g1a2b3c4-1"; pm = "pacman" }
+    ]
+    (Inventory.parse_pacman "neovim 0.10.4-1\nfsearch-git 1.2.0.r1.g1a2b3c4-1\n")
+;;
+
+let apt () =
+  (* Header and automatic deps skipped; only manual rows kept. *)
+  check_apps
+    "apt rows"
+    [ Dashboard.{ name = "neovim"; version = "0.9.5-1"; pm = "apt" } ]
+    (Inventory.parse_apt
+       "Listing... Done\n\
+        neovim/stable,now 0.9.5-1 amd64 [installed]\n\
+        libluajit-5.1-2/stable,now 2.1.0-4 amd64 [installed,automatic]\n")
+;;
+
+let pm_sources () =
+  let run prog _args =
+    match prog with
+    | "pacman" -> Some "neovim 0.10.4-1\n"
+    | "apt" -> Some "Listing... Done\nneovim/stable,now 0.9.5-1 amd64 [installed]\n"
+    | _ -> None
+  in
+  let apps =
+    Inventory.scan_all
+      run
+      ~winget:(fun () -> None)
+      ~extra:[]
+      ~os:"Unix"
+      ~sources:[ "pacman"; "apt" ]
+      ()
+  in
+  check_apps
+    "system pm sources"
+    [ Dashboard.{ name = "neovim"; version = "0.10.4-1"; pm = "pacman" }
+    ; Dashboard.{ name = "neovim"; version = "0.9.5-1"; pm = "apt" }
+    ]
+    apps
+;;
+
 let winget_table =
   "Name   Id   Version   Available   Source\n\
    --------------------------------\n\
@@ -221,10 +265,13 @@ let () =
         ; Alcotest.test_case "uv empty" `Quick uv_empty
         ; Alcotest.test_case "uv notice" `Quick uv_notice
         ; Alcotest.test_case "cargo" `Quick cargo
+        ; Alcotest.test_case "pacman" `Quick pacman
+        ; Alcotest.test_case "apt" `Quick apt
         ; Alcotest.test_case "winget" `Quick winget
         ] )
     ; ( "scan"
       , [ Alcotest.test_case "scan_all" `Quick scan
+        ; Alcotest.test_case "system pm sources" `Quick pm_sources
         ; Alcotest.test_case "winget memo" `Quick memo
         ; Alcotest.test_case "winget missing" `Quick memo_failure
         ] )

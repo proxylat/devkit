@@ -77,9 +77,11 @@ let candidates (it : item) : string list =
     | Url ->
       let file = cut_at [ '?'; '#' ] (after_last [ '/'; '\\' ] v) in
       [ file; strip_ext file ]
-    | Registry ->
+    | Registry | Curl _ ->
       (* Display names carry spaces and never match scan keys or PATH
-         entries; the token rescue below handles them. *)
+         entries; the token rescue below handles them. Curl values are
+         shell words, not ids: a full-value scan would hit junk like
+         "curl:-fssl". *)
       []
     | Winget | GitHub | GitLab _ | Forgejo _ | Pm _ -> [ after_last [ '.'; '/'; '\\' ] v ]
   in
@@ -102,6 +104,7 @@ let toks_of_words (s : string) : string list =
 let nick (it : item) : string =
   match it.typ with
   | Url -> strip_ext (cut_at [ '?'; '#' ] (after_last [ '/'; '\\' ] it.value))
+  | Curl _ -> ""
   | _ -> after_last [ '.'; '/'; '\\' ] it.value
 ;;
 
@@ -195,7 +198,7 @@ let build_sections
                            }
                          else { it with status = Installed }
                        | None -> { it with status = NotFound })
-                    | GitHub | GitLab _ | Forgejo _ | Url | Pm _ | Registry ->
+                    | GitHub | GitLab _ | Forgejo _ | Url | Pm _ | Registry | Curl _ ->
                       { it with status = Manual }
                   in
                   let it =
