@@ -20,6 +20,11 @@
     failure: the installer needs winget's text even on non-zero exit. *)
 type spawn = string -> string list -> string * bool
 
+(** Same as {!spawn} but feeds [stdin_text] to the child's stdin first
+    (closed before reading output). For piping one tool into another
+    without a shell. *)
+type spawn_in = string -> string list -> string -> string * bool
+
 (** Real backend on top of [Unix.open_process_args_full]. Stderr is
     merged into the returned text (the "combined output" this type
     promises), drained on a domain concurrently with stdout so neither
@@ -31,6 +36,33 @@ let real_spawn : spawn =
     let out_ic, in_oc, err_ic =
       Unix.open_process_args_full prog cmd (Unix.environment ())
     in
+    let err_reader = Domain.spawn (fun () -> Proc.drain err_ic) in
+    let out = Proc.drain out_ic in
+    let err = Domain.join err_reader in
+    let combined = String.trim (String.trim out ^ "\n" ^ String.trim err) in
+    match Unix.close_process_full (out_ic, in_oc, err_ic) with
+    | Unix.WEXITED 0 -> combined, true
+    | _ -> combined, false
+  with
+  | _ -> "", false
+;;
+
+(** Real backend for {!spawn_in}: same shape as {!real_spawn}, but the
+    child's stdin is written and closed before the output drains start,
+    so a big stdin cannot wedge against a full stdout pipe. *)
+let real_spawn_in : spawn_in =
+  fun prog args stdin_text ->
+  try
+    let cmd = Array.of_list (prog :: args) in
+    let out_ic, in_oc, err_ic =
+      Unix.open_process_args_full prog cmd (Unix.environment ())
+    in
+    (try
+       output_string in_oc stdin_text;
+       flush in_oc;
+       close_out in_oc
+     with
+     | _ -> ());
     let err_reader = Domain.spawn (fun () -> Proc.drain err_ic) in
     let out = Proc.drain out_ic in
     let err = Domain.join err_reader in

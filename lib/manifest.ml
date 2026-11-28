@@ -9,11 +9,14 @@
     its [owner/repo]; a gitlab.com or codeberg.org URL infers its forge
     the same way; any other URL is a plain link; [prefix:name] is
     explicit ([winget:]/[github:]/[gitlab:]/[codeberg:]/[forgejo:]/[url:]
-    or a package-manager name); [@scope/pkg] is npm; [owner/repo] is
+    or a package-manager name, plus [curl:] fetch-and-pipe rows);
+    [@scope/pkg] is npm; [owner/repo] is
     GitHub; dotted [Publisher.App] is winget; a bare word is ambiguous
     and rejected. Self-hosted forges need the prefix with the full URL
     ([gitlab:https://host/group/project]) since no static rule can tell
-    them apart. A leftover [pm] key is also rejected. A package may also carry [upstream]: version
+    them apart. A [curl:] row holds [flags* URL] with an optional single
+    [| shell] pipe. A leftover [pm] key is also rejected. A package may also
+    carry [upstream]: version
     truth and downloads then come from the vendor's releases instead of
     the community manifest. A top-level [sources] array selects the scan
     sources in order (["registry" first wins ties); missing means
@@ -26,6 +29,14 @@
 
 let filename = "devkit.toml"
 
+(** A validated [curl:] row: flags and URL for curl, plus the optional
+    bare-shell pipe target. Parsed once at the classify boundary. *)
+type curl_spec =
+  { flags : string list
+  ; url : string
+  ; shell : string option
+  }
+
 type item_type =
   | Winget
   | GitHub
@@ -34,6 +45,7 @@ type item_type =
   | Url
   | Pm of string
   | Registry (** Windows uninstall entry: discovery-only, never persisted *)
+  | Curl of curl_spec (** validated fetch-and-pipe command *)
 
 type status =
   | Installed
@@ -66,7 +78,9 @@ type parse_result =
   }
 
 (** Scan sources when the manifest sets none: classic order, registry last. *)
-let default_sources = [ "winget"; "npm"; "pipx"; "uv"; "cargo"; "registry" ]
+let default_sources =
+  [ "winget"; "npm"; "pipx"; "uv"; "cargo"; "pacman"; "apt"; "registry" ]
+;;
 
 let make_item typ value =
   { typ
@@ -89,6 +103,7 @@ let type_string = function
   | Url -> "url"
   | Pm s -> s
   | Registry -> "registry"
+  | Curl _ -> "curl"
 ;;
 
 let item_type_of_string s =
@@ -169,8 +184,92 @@ let known_prefix s =
   | None -> false
   | Some i ->
     (match String.sub s 0 i |> String.trim |> String.lowercase_ascii with
-     | "winget" | "github" | "gitlab" | "codeberg" | "gitea" | "forgejo" | "url" -> true
+     | "winget" | "github" | "gitlab" | "codeberg" | "gitea" | "forgejo" | "url" | "curl"
+       -> true
      | _ -> false)
+;;
+
+(** The pipe targets a [curl:] row may name: bare shells only, with no
+    arguments — [bash -c ...] would punch through the fetch-and-pipe
+    shape. *)
+let curl_shells = [ "bash"; "sh"; "pwsh"; "powershell"; "cmd" ]
+
+(** Whitespace split, dropping empties. *)
+let words s =
+  let n = String.length s in
+  let buf = Buffer.create 16 in
+  let acc = ref [] in
+  let flush () =
+    if Buffer.length buf > 0
+    then (
+      acc := Buffer.contents buf :: !acc;
+      Buffer.clear buf)
+  in
+  for i = 0 to n - 1 do
+    match s.[i] with
+    | ' ' | '\t' | '\n' | '\r' -> flush ()
+    | c -> Buffer.add_char buf c
+  done;
+  flush ();
+  List.rev !acc
+;;
+
+let is_http_url t =
+  let is_pre p =
+    String.length t > String.length p && String.sub t 0 (String.length p) = p
+  in
+  is_pre "https://" || is_pre "http://"
+;;
+
+(** [parse_curl rest] validates the remainder of a [curl:] id:
+    [flags* URL] with an optional single [| shell] pipe. Returns the
+    spec plus the canonical single-spaced string; errors name the
+    form. *)
+let parse_curl (rest : string) : (curl_spec * string, string) result =
+  let form = "want curl:<flags> <http(s)-url> [| shell]" in
+  let segs = String.split_on_char '|' rest in
+  if List.length segs > 2
+  then Error ("too many pipes, " ^ form)
+  else (
+    match segs with
+    | [] -> Error ("no URL, " ^ form)
+    | left :: tail ->
+      let right =
+        match tail with
+        | [ r ] -> Some r
+        | _ -> None
+      in
+      (match List.rev (words left) with
+       | url :: flags_rev when is_http_url url ->
+         let flags = List.rev flags_rev in
+         (match List.find_opt (fun f -> f.[0] <> '-') flags with
+          | Some bad -> Error ("not a flag: " ^ bad ^ ", " ^ form)
+          | None ->
+            let shell =
+              match right with
+              | None -> Ok None
+              | Some r ->
+                (match words r with
+                 | [ sh ] ->
+                   let sh = String.lowercase_ascii sh in
+                   if List.mem sh curl_shells
+                   then Ok (Some sh)
+                   else Error ("unknown shell " ^ sh ^ ", " ^ form)
+                 | [] -> Error ("empty pipe, " ^ form)
+                 | _ -> Error ("shell takes no arguments, " ^ form))
+            in
+            (match shell with
+             | Error _ as e -> e
+             | Ok shell ->
+               let canon =
+                 String.concat " " (flags @ [ url ])
+                 ^
+                 match shell with
+                 | None -> ""
+                 | Some s -> " | " ^ s
+               in
+               Ok ({ flags; url; shell }, canon)))
+       | _ -> Error ("no URL, " ^ form)))
 ;;
 
 (** [classify id] derives the package source from the id string (see the
@@ -211,6 +310,10 @@ let classify (id : string) : (item_type * string, string) result =
                 | Ok (Provider.GitHub, path) -> Ok (GitHub, path)
                 | Error reason -> Error reason)
              | "url", r -> Ok (Url, r)
+             | "curl", r ->
+               (match parse_curl r with
+                | Ok (spec, canon) -> Ok (Curl spec, canon)
+                | Error reason -> Error reason)
              | p, r -> check_plain r (fun () -> Ok (Pm p, r)))
           | None ->
             if id.[0] = '@' && String.contains id '/'
@@ -316,6 +419,7 @@ let to_string (r : parse_result) : string =
       else "forgejo:https://" ^ h ^ "/" ^ it.value
     | Pm p -> p ^ ":" ^ it.value
     | Registry -> "registry:" ^ it.value
+    | Curl _ -> "curl:" ^ it.value
   in
   let pkg it =
     Toml.Min.of_key_values

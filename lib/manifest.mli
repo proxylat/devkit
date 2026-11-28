@@ -3,6 +3,14 @@
 (** The manifest file name, resolved from the working directory. *)
 val filename : string
 
+(** A validated [curl:] row: flags and URL for curl, plus the optional
+    bare-shell pipe target. *)
+type curl_spec =
+  { flags : string list
+  ; url : string
+  ; shell : string option
+  }
+
 type item_type =
   | Winget
   | GitHub
@@ -11,6 +19,7 @@ type item_type =
   | Url
   | Pm of string
   | Registry (** Windows uninstall entry: discovery-only, never persisted *)
+  | Curl of curl_spec (** validated fetch-and-pipe command *)
 
 type status =
   | Installed
@@ -53,13 +62,20 @@ val item_type_of_string : string -> item_type
 (** The vendor repo a row answers to: the explicit [upstream] pin when
     set, else the row's own id for forge kinds (GitHub, GitLab,
     Forgejo) — repo rows are self-pinned. [None] for winget, link,
-    manager, and registry rows without a pin. *)
+    manager, curl, and registry rows without a pin. *)
 val effective_upstream : item -> (Provider.t * string) option
+
+(** Validate a [curl:] remainder: [flags* URL] with an optional single
+    [| shell] pipe (bare [bash]/[sh]/[pwsh]/[powershell]/[cmd] only).
+    Returns the spec plus the canonical single-spaced string; errors
+    name the form. *)
+val parse_curl : string -> (curl_spec * string, string) result
 
 (** Parse a manifest. The id carries its own source: github.com URLs
     canonicalize to [owner/repo], gitlab.com and codeberg.org URLs
     infer their forge, other URLs are plain links, [prefix:name] is
-    explicit, [@scope/pkg] is npm, [owner/repo] is GitHub, dotted ids
+    explicit, [curl:] rows hold [flags* URL] plus an optional [| shell],
+    [@scope/pkg] is npm, [owner/repo] is GitHub, dotted ids
     are winget, bare words are rejected — as is any leftover [pm] key.
     Self-hosted forges need [gitlab:]/[forgejo:] with the full URL.
     A top-level [quarantine_days] sets the global N-day hold (negatives

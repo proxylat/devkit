@@ -5,6 +5,7 @@ open Devkit
 let base_deps
       ?(winget = fun () -> "C:\\w\\winget.exe")
       ?(spawn = fun _ _ -> "", true)
+      ?(spawn_in = fun _ _ _ -> "", true)
       ?(browser = fun _ -> Ok ())
       ?(latest = fun _ _ -> Error "no net")
       ?(download = fun ~url:_ -> Error "no net")
@@ -18,6 +19,7 @@ let base_deps
   =
   { Install.winget
   ; spawn
+  ; spawn_in
   ; open_browser = browser
   ; latest_release = latest
   ; download
@@ -34,6 +36,7 @@ let test_status_strings () =
     [ Install.Installed, "installed"
     ; Install.Updated, "updated"
     ; Install.Opened, "opened"
+    ; Install.Ran, "ran"
     ; Install.Skipped "x", "skip"
     ; Install.Failed "x", "error"
     ]
@@ -652,6 +655,83 @@ let test_quarantine_old_proceeds () =
   Alcotest.(check bool) "installed" true (r.Install.status = Install.Installed)
 ;;
 
+let test_curl_pipe () =
+  let seen_curl = ref ("", []) in
+  let seen_shell = ref ("", [], "") in
+  let d =
+    base_deps
+      ~spawn:(fun prog args ->
+        seen_curl := prog, args;
+        "script-body", true)
+      ~spawn_in:(fun prog args input ->
+        seen_shell := prog, args, input;
+        "", true)
+      ()
+  in
+  let r = Install.install d "curl" "-fsSL https://x/i | bash" false in
+  Alcotest.(check bool) "ran" true (r.Install.status = Install.Ran);
+  Alcotest.(check string) "curl prog" "curl" (fst !seen_curl);
+  Alcotest.(check (list string)) "curl argv" [ "-fsSL"; "https://x/i" ] (snd !seen_curl);
+  let p, a, i = !seen_shell in
+  Alcotest.(check string) "shell" "bash" p;
+  Alcotest.(check (list string)) "shell argv" [] a;
+  Alcotest.(check string) "stdin" "script-body" i
+;;
+
+let test_curl_curl_fail () =
+  let piped = ref false in
+  let d =
+    base_deps
+      ~spawn:(fun _ _ -> "boom", false)
+      ~spawn_in:(fun _ _ _ ->
+        piped := true;
+        "", true)
+      ()
+  in
+  let r = Install.install d "curl" "-fsSL https://x/i | bash" false in
+  (match r.Install.status with
+   | Install.Failed "curl failed" -> ()
+   | _ -> Alcotest.fail "curl failure fails the row");
+  Alcotest.(check bool) "shell never ran" false !piped
+;;
+
+let test_curl_shell_fail () =
+  let d =
+    base_deps ~spawn:(fun _ _ -> "body", true) ~spawn_in:(fun _ _ _ -> "x", false) ()
+  in
+  let r = Install.install d "curl" "-fsSL https://x/i | bash" false in
+  match r.Install.status with
+  | Install.Failed "bash failed" -> ()
+  | _ -> Alcotest.fail "shell failure fails the row"
+;;
+
+let test_curl_fetch_only () =
+  let piped = ref false in
+  let d =
+    base_deps
+      ~spawn:(fun _ _ -> "bytes", true)
+      ~spawn_in:(fun _ _ _ ->
+        piped := true;
+        "", true)
+      ()
+  in
+  let r = Install.install d "curl" "-sS https://x/f" false in
+  Alcotest.(check bool) "ran" true (r.Install.status = Install.Ran);
+  Alcotest.(check bool) "no pipe" false !piped
+;;
+
+let test_curl_bad_value () =
+  let r = Install.install (base_deps ()) "curl" "garbage!!!" false in
+  Alcotest.(check string) "value kept" "garbage!!!" r.Install.value;
+  match r.Install.status with
+  | Install.Failed m ->
+    Alcotest.(check bool)
+      "names form"
+      true
+      (Devkit.Strutil.contains_substring "bad curl row" m)
+  | _ -> Alcotest.fail "bad value fails"
+;;
+
 let () =
   Alcotest.run
     "install"
@@ -690,6 +770,13 @@ let () =
     ; ( "dispatch"
       , [ Alcotest.test_case "url opens" `Quick test_url_opens
         ; Alcotest.test_case "unknown kind skips" `Quick test_unknown_kind_skips
+        ] )
+    ; ( "curl"
+      , [ Alcotest.test_case "pipe" `Quick test_curl_pipe
+        ; Alcotest.test_case "curl fail" `Quick test_curl_curl_fail
+        ; Alcotest.test_case "shell fail" `Quick test_curl_shell_fail
+        ; Alcotest.test_case "fetch only" `Quick test_curl_fetch_only
+        ; Alcotest.test_case "bad value" `Quick test_curl_bad_value
         ] )
     ; ( "verify"
       , [ Alcotest.test_case "sig block deletes" `Quick test_verify_sig_block_deletes

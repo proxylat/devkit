@@ -400,6 +400,65 @@ let effective_upstream_self_pin () =
   List.iter (fun (got, want) -> Alcotest.(check bool) "upstream" true (got = want)) cases
 ;;
 
+let curl_rows () =
+  let spec flags url shell = Curl { flags; url; shell } in
+  let valid =
+    [ ( "curl:-fsSL https://opencode.ai/v2/install | bash"
+      , spec [ "-fsSL" ] "https://opencode.ai/v2/install" (Some "bash")
+      , "-fsSL https://opencode.ai/v2/install | bash" )
+    ; ( "curl:https://example.com/i.sh | sh"
+      , spec [] "https://example.com/i.sh" (Some "sh")
+      , "https://example.com/i.sh | sh" )
+    ; ( "curl:-sS https://example.com/f"
+      , spec [ "-sS" ] "https://example.com/f" None
+      , "-sS https://example.com/f" )
+    ; ( "curl:-fsSL https://x/i | BASH"
+      , spec [ "-fsSL" ] "https://x/i" (Some "bash")
+      , "-fsSL https://x/i | bash" )
+    ]
+  in
+  List.iter
+    (fun (id, typ, value) ->
+       let r = one_pkg id in
+       Alcotest.(check int) ("no warnings: " ^ id) 0 (List.length r.warnings);
+       match r.sections with
+       | [ sec ] ->
+         (match sec.items with
+          | [ it ] ->
+            Alcotest.(check bool) ("typ: " ^ id) true (it.typ = typ);
+            Alcotest.(check string) ("value: " ^ id) value it.value
+          | _ -> Alcotest.fail ("expected one item: " ^ id))
+       | _ -> Alcotest.fail ("expected one section: " ^ id))
+    valid;
+  let invalid =
+    [ "curl:https://x/i | bash | tee", "too many pipes"
+    ; "curl:-fsSL not-a-url | bash", "no URL"
+    ; "curl:-fsSL oops https://x/i | bash", "not a flag: oops"
+    ; "curl:https://x/i | zsh", "unknown shell zsh"
+    ; "curl:https://x/i |", "empty pipe"
+    ; "curl:https://x/i | bash -c foo", "shell takes no arguments"
+    ]
+  in
+  List.iter
+    (fun (id, frag) ->
+       let r = one_pkg id in
+       Alcotest.(check int) ("one warning: " ^ id) 1 (List.length r.warnings);
+       Alcotest.(check bool)
+         ("names form: " ^ id)
+         true
+         (contains frag (List.nth r.warnings 0));
+       match r.sections with
+       | [ sec ] -> Alcotest.(check int) ("skipped: " ^ id) 0 (List.length sec.items)
+       | _ -> Alcotest.fail ("expected one section: " ^ id))
+    invalid;
+  (* Round trip re-emits the prefixed id. *)
+  let r = one_pkg "curl:-fsSL https://opencode.ai/v2/install | bash" in
+  Alcotest.(check bool)
+    "curl re-emitted"
+    true
+    (contains "curl:-fsSL https://opencode.ai/v2/install | bash" (to_string r))
+;;
+
 let () =
   Alcotest.run
     "manifest"
@@ -414,6 +473,7 @@ let () =
         ; Alcotest.test_case "sources" `Quick sources
         ; Alcotest.test_case "quarantine" `Quick quarantine
         ; Alcotest.test_case "effective upstream" `Quick effective_upstream_self_pin
+        ; Alcotest.test_case "curl rows" `Quick curl_rows
         ] )
     ; ( "render"
       , [ Alcotest.test_case "round_trip" `Quick round_trip

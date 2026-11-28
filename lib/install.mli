@@ -1,10 +1,11 @@
 (** Package installation across winget, forge releases (GitHub, GitLab,
-    Forgejo-family) and plain URLs. *)
+    Forgejo-family), plain URLs, and curl-piped installers. *)
 
 type status =
   | Installed
   | Updated
   | Opened
+  | Ran
   | Skipped of string
   | Failed of string
 
@@ -20,6 +21,7 @@ type outcome =
 type deps =
   { winget : unit -> string
   ; spawn : Bootstrap.spawn
+  ; spawn_in : Bootstrap.spawn_in
   ; open_browser : string -> (unit, string) result
   ; latest_release : Provider.t -> string -> (Gh.release, string) result
   ; download : url:string -> (string, string) result
@@ -50,7 +52,10 @@ val real_open_browser : ?os:string -> Bootstrap.spawn -> string -> (unit, string
     SecDoc; soft findings ride [warnings], blocks are [Failed].
     [quarantine_days] refuses releases younger than that many days.
     Successful vendor installs record tag, digest, and signer via
-    [lock_save]; a re-cut tag fails the next install. *)
+    [lock_save]; a re-cut tag fails the next install.
+    ["curl"] rows run curl with the manifest flags and url, piping
+    stdout to the named shell when one is given ([Ran]); there is no
+    version to check, so [upstream] is ignored for them. *)
 val install
   :  deps
   -> ?upstream:string
