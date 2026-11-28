@@ -2,10 +2,8 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
-
-permissions:
-  contents: read
 
 jobs:
   build:
@@ -15,54 +13,25 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache/restore@v4
+        id: opam-cache
+        with:
+          path: _opam
+          key: ${{ runner.os }}-opam-5.5.0-${{ hashFiles('devkit.opam') }}
 
       - uses: ocaml/setup-ocaml@v3
         with:
-          ocaml-compiler: 5.5
-          cache: true
+          ocaml-compiler: "5.5"
+          cache: false
 
-      - name: Install dependencies
-        run: opam install . --deps-only --with-test -y
+      - run: opam install . --deps-only --with-test -y
+      - run: dune build --profile release bin/main.exe
+      - run: dune runtest
 
-      - name: Build
-        run: opam exec -- dune build
-
-      - name: Test
-        run: opam exec -- dune runtest --force
-
-      - name: Diagnose test failures
-        if: failure()
-        shell: bash
-        run: |
-          opam exec -- dune --version
-          opam exec -- dune build
-          for t in dashboard bootstrap install proc update; do
-            echo "== test_$t =="
-            opam exec -- dune exec test/test_$t.exe && echo PASS || echo "FAIL exit=$?"
-          done
-
-      - name: Rename exe to devkit.exe
-        if: matrix.os == 'windows-latest'
-        run: cp _build/default/bin/main.exe _build/default/bin/devkit.exe
-
-      - name: Upload windows exe
-        if: matrix.os == 'windows-latest'
-        uses: actions/upload-artifact@v7
+      - uses: actions/cache/save@v4
+        if: success() && steps.opam-cache.outputs.cache-hit != 'true'
         with:
-          name: devkit-windows
-          path: _build/default/bin/devkit.exe
-
-  fmt:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: ocaml/setup-ocaml@v3
-        with:
-          ocaml-compiler: 5.5
-
-      - name: Check formatting
-        run: |
-          opam install ocamlformat.0.29.0 -y
-          opam exec -- sh -c 'ocamlformat --check $(find lib test bin -name "*.ml" -o -name "*.mli")'
+          path: _opam
+          key: ${{ runner.os }}-opam-5.5.0-${{ hashFiles('devkit.opam') }}

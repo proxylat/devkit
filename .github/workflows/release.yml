@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: devkit
+          - os: windows-latest
+            asset: devkit.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: _opam
+          key: ${{ runner.os }}-opam-5.5.0-${{ hashFiles('devkit.opam') }}
+
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.5"
+          cache: false
+
+      - run: opam install . --deps-only -y
+      - run: dune build --profile release bin/main.exe
+      - run: cp _build/default/bin/main.exe ${{ matrix.asset }}
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.asset }}
