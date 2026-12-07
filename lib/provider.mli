@@ -46,6 +46,10 @@ val api_url : t -> string -> string
 (** Parse one releases-API body into a {!Gh.release}. *)
 val parse : t -> string -> (Gh.release, string) result
 
+(** Request headers for [p]; [GITLAB_TOKEN] is only sent to [gitlab.com]
+    or the host configured in [GITLAB_HOST]. *)
+val headers_for : t -> (string * string) list
+
 (** Latest release for [repo] on [p]. Empty tags are an [Error]. *)
 val latest : Fetch.fetch -> t -> string -> (Gh.release, string) result
 

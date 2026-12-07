@@ -270,10 +270,41 @@ let parse (p : t) (body : string) : (Gh.release, string) result =
   | Yojson.Basic.Util.Type_error (msg, _) -> Error ("decode: " ^ msg)
 ;;
 
+let normalize_host (s : string) : string =
+  let s = String.trim s |> String.lowercase_ascii in
+  let s =
+    if String.length s >= 8 && String.sub s 0 8 = "https://"
+    then String.sub s 8 (String.length s - 8)
+    else if String.length s >= 7 && String.sub s 0 7 = "http://"
+    then String.sub s 7 (String.length s - 7)
+    else s
+  in
+  let s =
+    match String.index_opt s '/' with
+    | Some i -> String.sub s 0 i
+    | None -> s
+  in
+  if String.length s > 4 && String.sub s 0 4 = "www."
+  then String.sub s 4 (String.length s - 4)
+  else s
+;;
+
+let is_trusted_gitlab_host (h : string) : bool =
+  let h = normalize_host h in
+  if h = "gitlab.com"
+  then true
+  else (
+    match Sys.getenv_opt "GITLAB_HOST" with
+    | None | Some "" -> false
+    | Some trusted ->
+      let trusted = normalize_host trusted in
+      trusted <> "" && h = trusted)
+;;
+
 (** Shared request headers: forge Accept plus a devkit user agent,
     [GH_TOKEN] bearer auth to GitHub, [GITLAB_TOKEN] as
-    [PRIVATE-TOKEN] to GitLab; Forgejo-family needs no token for
-    public repos. *)
+    [PRIVATE-TOKEN] to [gitlab.com] or [GITLAB_HOST] only;
+    Forgejo-family needs no token for public repos. *)
 let headers_for (p : t) : (string * string) list =
   (match p with
    | GitHub -> [ "Accept", "application/vnd.github+json" ]
@@ -285,10 +316,13 @@ let headers_for (p : t) : (string * string) list =
     (match Sys.getenv_opt "GH_TOKEN" with
      | None | Some "" -> []
      | Some tok -> [ "Authorization", "Bearer " ^ tok ])
-  | GitLab _ ->
-    (match Sys.getenv_opt "GITLAB_TOKEN" with
-     | None | Some "" -> []
-     | Some tok -> [ "PRIVATE-TOKEN", tok ])
+  | GitLab h ->
+    if is_trusted_gitlab_host h
+    then (
+      match Sys.getenv_opt "GITLAB_TOKEN" with
+      | None | Some "" -> []
+      | Some tok -> [ "PRIVATE-TOKEN", tok ])
+    else []
   | Forgejo _ -> []
 ;;
 

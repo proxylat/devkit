@@ -233,6 +233,35 @@ let tag_exists_errors () =
   | Ok _ -> Alcotest.fail "bad body must error"
 ;;
 
+let headers_gitlab_token () =
+  let prev_tok = Sys.getenv_opt "GITLAB_TOKEN" in
+  let prev_host = Sys.getenv_opt "GITLAB_HOST" in
+  Fun.protect
+    ~finally:(fun () ->
+      Unix.putenv "GITLAB_TOKEN" (Option.value prev_tok ~default:"");
+      Unix.putenv "GITLAB_HOST" (Option.value prev_host ~default:""))
+    (fun () ->
+       Unix.putenv "GITLAB_TOKEN" "secret-tok";
+       Unix.putenv "GITLAB_HOST" "";
+       Alcotest.(check (option string))
+         "gitlab.com gets token"
+         (Some "secret-tok")
+         (List.assoc_opt "PRIVATE-TOKEN" (Provider.headers_for (Provider.GitLab "gitlab.com")));
+       Alcotest.(check (option string))
+         "attacker.example omitted"
+         None
+         (List.assoc_opt "PRIVATE-TOKEN" (Provider.headers_for (Provider.GitLab "attacker.example")));
+       Unix.putenv "GITLAB_HOST" "git.corp.example";
+       Alcotest.(check (option string))
+         "GITLAB_HOST gets token"
+         (Some "secret-tok")
+         (List.assoc_opt "PRIVATE-TOKEN" (Provider.headers_for (Provider.GitLab "git.corp.example")));
+       Alcotest.(check (option string))
+         "attacker.example still omitted"
+         None
+         (List.assoc_opt "PRIVATE-TOKEN" (Provider.headers_for (Provider.GitLab "attacker.example"))))
+;;
+
 let () =
   Alcotest.run
     "provider"
@@ -242,6 +271,7 @@ let () =
     ; "parse", [ Alcotest.test_case "release bodies" `Quick parse ]
     ; "pages", [ Alcotest.test_case "repo pages" `Quick page_url ]
     ; "pins", [ Alcotest.test_case "of_upstream" `Quick of_upstream ]
+    ; "headers", [ Alcotest.test_case "gitlab token scope" `Quick headers_gitlab_token ]
     ; ( "tags"
       , [ Alcotest.test_case "tag hit + urls" `Quick tag_exists_hit
         ; Alcotest.test_case "404 vs errors" `Quick tag_exists_errors

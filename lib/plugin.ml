@@ -352,9 +352,18 @@ let config_file () : string option =
         | _ -> None))
 ;;
 
-(** Search order: [tools.sexp] next to devkit.toml, then the config file. *)
+(** Search order: the user config file by default; project-local
+    [tools.sexp] is only included when [DEVKIT_TRUST_LOCAL_TOOLS=1]. *)
 let default_paths () : string list =
-  match config_file () with
-  | None -> [ "tools.sexp" ]
-  | Some c -> [ "tools.sexp"; c ]
+  let local =
+    match Sys.getenv_opt "DEVKIT_TRUST_LOCAL_TOOLS" with
+    | Some "1" -> [ "tools.sexp" ]
+    | _ -> []
+  in
+  let config =
+    match config_file () with
+    | None -> []
+    | Some c -> [ c ]
+  in
+  local @ config
 ;;
