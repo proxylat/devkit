@@ -153,7 +153,7 @@ let test_winget_upstream_install () =
         Ok win_release)
       ~download:(fun ~url ->
         got_url := url;
-        Ok "/tmp/tool.exe")
+        Ok "/fake/tool.exe")
       ()
   in
   let r = Install.install ~upstream:"owner/tool" d "winget" "Foo.Bar" false in
@@ -167,7 +167,7 @@ let test_winget_upstream_update () =
   let d =
     base_deps
       ~latest:(fun _ _ -> Ok win_release)
-      ~download:(fun ~url:_ -> Ok "/tmp/tool.exe")
+      ~download:(fun ~url:_ -> Ok "/fake/tool.exe")
       ()
   in
   let r = Install.install ~upstream:"owner/tool" d "winget" "Foo.Bar" true in
@@ -188,7 +188,7 @@ let test_pm_upstream_update () =
       ~latest:(fun _ repo ->
         Alcotest.(check string) "repo" "owner/tool" repo;
         Ok win_release)
-      ~download:(fun ~url:_ -> Ok "/tmp/tool.exe")
+      ~download:(fun ~url:_ -> Ok "/fake/tool.exe")
       ()
   in
   let r = Install.install ~upstream:"owner/tool" d "npm" "some-tool" true in
@@ -203,7 +203,7 @@ let test_github_upstream_override () =
       ~latest:(fun _ repo ->
         Alcotest.(check string) "repo" "other/repo" repo;
         Ok win_release)
-      ~download:(fun ~url:_ -> Ok "/tmp/tool.exe")
+      ~download:(fun ~url:_ -> Ok "/fake/tool.exe")
       ()
   in
   let r = Install.install ~upstream:"other/repo" d "github" "owner/tool" true in
@@ -221,7 +221,7 @@ let test_github_happy () =
         Ok win_release)
       ~download:(fun ~url ->
         got_url := url;
-        Ok "/tmp/tool.exe")
+        Ok "/fake/tool.exe")
       ~installer:(fun path ->
         got_path := path;
         Ok ())
@@ -229,7 +229,7 @@ let test_github_happy () =
   in
   let r = Install.install d "github" "owner/tool" false in
   Alcotest.(check string) "asset url" "https://x/tool.exe" !got_url;
-  Alcotest.(check string) "installer path" "/tmp/tool.exe" !got_path;
+  Alcotest.(check string) "installer path" "/fake/tool.exe" !got_path;
   Alcotest.(check bool) "installed" true (r.Install.status = Install.Installed)
 ;;
 
@@ -368,20 +368,20 @@ let test_run_installer_exe () =
   Alcotest.(check bool)
     "exe ok"
     true
-    (Install.run_installer spawn "/tmp/setup.exe" = Ok ());
-  Alcotest.(check string) "self" "/tmp/setup.exe" (fst !seen);
+    (Install.run_installer spawn "/fake/setup.exe" = Ok ());
+  Alcotest.(check string) "self" "/fake/setup.exe" (fst !seen);
   Alcotest.(check (list string)) "switches" [ "/S"; "/silent"; "/verysilent" ] (snd !seen)
 ;;
 
 let test_run_installer_unsupported () =
-  match Install.run_installer (fun _ _ -> "", true) "/tmp/app.zip" with
+  match Install.run_installer (fun _ _ -> "", true) "/fake/app.zip" with
   | Ok () -> Alcotest.fail "expected refusal"
   | Error e ->
     Alcotest.(check bool) "names ext" true (Strutil.contains_substring ".zip" e)
 ;;
 
 let test_run_installer_failure () =
-  match Install.run_installer (fun _ _ -> "denied", false) "/tmp/s.exe" with
+  match Install.run_installer (fun _ _ -> "denied", false) "/fake/s.exe" with
   | Ok () -> Alcotest.fail "expected failure"
   | Error e ->
     Alcotest.(check bool) "output kept" true (Strutil.contains_substring "denied" e)
@@ -426,7 +426,7 @@ let test_gitlab_install () =
       ~latest:(fun prov repo ->
         seen := prov, repo;
         Ok win_release)
-      ~download:(fun ~url:_ -> Ok "/tmp/tool.exe")
+      ~download:(fun ~url:_ -> Ok "/fake/tool.exe")
       ()
   in
   let r = Install.install d "gitlab" "group/proj" false in
@@ -463,7 +463,7 @@ let test_forgejo_selfhosted () =
       ~latest:(fun prov repo ->
         seen := prov, repo;
         Ok win_release)
-      ~download:(fun ~url:_ -> Ok "/tmp/tool.exe")
+      ~download:(fun ~url:_ -> Ok "/fake/tool.exe")
       ()
   in
   let r = Install.install ~host:"git.example.com" d "forgejo" "owner/repo" false in
@@ -635,7 +635,7 @@ let test_quarantine_blocks_young () =
       ~latest:(fun _ _ -> Ok rel)
       ~download:(fun ~url:_ ->
         downloaded := true;
-        Ok "/tmp/tool.exe")
+        Ok "/fake/tool.exe")
       ()
   in
   let r = Install.install ~quarantine_days:5 d "github" "owner/tool" false in
@@ -649,7 +649,7 @@ let test_quarantine_blocks_young () =
 let test_quarantine_old_proceeds () =
   let rel = { win_release with Gh.published_at = "2020-01-01T00:00:00Z" } in
   let d =
-    base_deps ~latest:(fun _ _ -> Ok rel) ~download:(fun ~url:_ -> Ok "/tmp/tool.exe") ()
+    base_deps ~latest:(fun _ _ -> Ok rel) ~download:(fun ~url:_ -> Ok "/fake/tool.exe") ()
   in
   let r = Install.install ~quarantine_days:5 d "github" "owner/tool" false in
   Alcotest.(check bool) "installed" true (r.Install.status = Install.Installed)
