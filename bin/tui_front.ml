@@ -647,7 +647,7 @@ let run ~(tools : Plugin.tool list) (env : App.env) : unit =
         then (
           print_string "Press Enter to exit...";
           flush stdout;
-          ignore (input_line stdin))
+          ignore (In_channel.input_line stdin))
       with
       | _ -> ())
 ;;
