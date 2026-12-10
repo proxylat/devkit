@@ -4,4 +4,5 @@ set -euo pipefail
 if command -v opam >/dev/null 2>&1; then
   eval "$(opam env --switch=system)"
 fi
-dune runtest
+dune build @fmt @runtest
+dune build --profile release bin/main.exe

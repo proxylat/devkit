@@ -246,20 +246,28 @@ let headers_gitlab_token () =
        Alcotest.(check (option string))
          "gitlab.com gets token"
          (Some "secret-tok")
-         (List.assoc_opt "PRIVATE-TOKEN" (Provider.headers_for (Provider.GitLab "gitlab.com")));
+         (List.assoc_opt
+            "PRIVATE-TOKEN"
+            (Provider.headers_for (Provider.GitLab "gitlab.com")));
        Alcotest.(check (option string))
          "attacker.example omitted"
          None
-         (List.assoc_opt "PRIVATE-TOKEN" (Provider.headers_for (Provider.GitLab "attacker.example")));
+         (List.assoc_opt
+            "PRIVATE-TOKEN"
+            (Provider.headers_for (Provider.GitLab "attacker.example")));
        Unix.putenv "GITLAB_HOST" "git.corp.example";
        Alcotest.(check (option string))
          "GITLAB_HOST gets token"
          (Some "secret-tok")
-         (List.assoc_opt "PRIVATE-TOKEN" (Provider.headers_for (Provider.GitLab "git.corp.example")));
+         (List.assoc_opt
+            "PRIVATE-TOKEN"
+            (Provider.headers_for (Provider.GitLab "git.corp.example")));
        Alcotest.(check (option string))
          "attacker.example still omitted"
          None
-         (List.assoc_opt "PRIVATE-TOKEN" (Provider.headers_for (Provider.GitLab "attacker.example"))))
+         (List.assoc_opt
+            "PRIVATE-TOKEN"
+            (Provider.headers_for (Provider.GitLab "attacker.example"))))
 ;;
 
 let () =

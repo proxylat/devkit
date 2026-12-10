@@ -138,7 +138,9 @@ let build_sections
   let scan_lookup : (string, app) Hashtbl.t = Hashtbl.create 64 in
   (* [apps] arrives in sources order; earliest source wins ties, so the
      manifest's order picks the label. *)
-  List.iter (fun a -> Hashtbl.replace scan_lookup (lower a.name) a) (List.rev apps);
+  List.iter
+    (fun (a : app) -> Hashtbl.replace scan_lookup (lower a.name) a)
+    (List.rev apps);
   (* Registry word index for the token rescue below. *)
   let reg_idx : (string list * app) list =
     List.filter_map

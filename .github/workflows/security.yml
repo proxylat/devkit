@@ -20,6 +20,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  trufflehog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+        with:
+          extra_args: --results=verified,unknown --fail-on-scan-errors --no-ignore-tag
+
   osv-scanner:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -44,8 +55,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run semgrep
         run: |
-          pipx install 'semgrep==1.177.0'
-          semgrep --config auto --metrics off --error .
+          pipx install 'semgrep==1.188.0'
+          semgrep --config auto --metrics off --disable-version-check --disable-nosem --error .
+
+  zizmor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run zizmor
+        run: |
+          pipx install 'zizmor==1.33.1'
+          zizmor --no-progress --persona=pedantic --min-severity=medium --min-confidence=medium --strict-collection .
+
+  pinact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run pinact
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/suzuki-shunsuke/pinact/releases/download/v5.0.2/pinact_linux_amd64.tar.gz \
+            | tar -xz -C /usr/local/bin pinact
+          pinact run --fix=false --no-api
 
   policy:
     if: github.actor != 'dependabot[bot]'

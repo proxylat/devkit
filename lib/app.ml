@@ -16,7 +16,6 @@
     - pm order: [winget; npm; pipx; uv; cargo; pacman; apt; gitlab; forgejo; registry]. *)
 
 open Manifest
-open Dashboard
 
 let pm_order =
   [ "winget"
@@ -60,9 +59,9 @@ let load_manifest (fs : fs) (path : string) : section list * string * string lis
 ;;
 
 (** Best-effort winget info from the scan when [winget list] fails. *)
-let info_from_scan (apps : app list) : Winget_parse.info Winget_parse.IdMap.t =
+let info_from_scan (apps : Dashboard.app list) : Winget_parse.info Winget_parse.IdMap.t =
   List.fold_left
-    (fun m (a : app) ->
+    (fun m (a : Dashboard.app) ->
        if a.pm = "winget" && a.name <> ""
        then
          Winget_parse.IdMap.add
@@ -82,7 +81,7 @@ let info_from_scan (apps : app list) : Winget_parse.info Winget_parse.IdMap.t =
     scan rows when winget failed; [None] when both are empty. Pulled
     out of [scan] so the TUI's progressive loop rebuilds it as sources
     land instead of waiting for the full scan. *)
-let info_of (winget_out : string option) (apps : app list)
+let info_of (winget_out : string option) (apps : Dashboard.app list)
   : Winget_parse.info Winget_parse.IdMap.t option
   =
   match winget_out with
@@ -166,7 +165,7 @@ let resolve_sources (raw : string list) ~(tools : Plugin.tool list)
 ;;
 
 type scan =
-  { apps : app list
+  { apps : Dashboard.app list
   ; info : Winget_parse.info Winget_parse.IdMap.t option
   ; winget : string
   ; winget_error : string
@@ -223,9 +222,10 @@ let scan
     { apps; info; winget; winget_error; sources_error = "" }
 ;;
 
-let to_dashboard_apps (apps : app list) : Dashboard.app list =
+let to_dashboard_apps (apps : Dashboard.app list) : Dashboard.app list =
   List.map
-    (fun (a : app) -> { Dashboard.name = a.name; version = a.version; pm = a.pm })
+    (fun (a : Dashboard.app) ->
+       { Dashboard.name = a.name; version = a.version; pm = a.pm })
     apps
 ;;
 
@@ -247,7 +247,7 @@ let default_view (e : env) ~(tools : Plugin.tool list) : string =
   let upstream_ver = upstream_ver_of_fetch e.fetch in
   let dash =
     timed "build" (fun () ->
-      build_sections
+      Dashboard.build_sections
         ~show
         ~upstream_ver
         ~run:(Some e.run)
@@ -255,7 +255,7 @@ let default_view (e : env) ~(tools : Plugin.tool list) : string =
         sections
         s.info)
   in
-  let body = render dash in
+  let body = Dashboard.render dash in
   if s.sources_error <> ""
   then (
     prerr_endline ("devkit: error: " ^ s.sources_error);
@@ -291,8 +291,8 @@ let import_view (e : env) ?(tools : Plugin.tool list = []) (path : string)
       in
       let upstream_ver = upstream_ver_of_fetch e.fetch in
       Ok
-        (render
-           (build_sections
+        (Dashboard.render
+           (Dashboard.build_sections
               ~show
               ~upstream_ver
               ~run:(Some e.run)
@@ -325,11 +325,6 @@ let append_selected (fs : fs) (path : string) (items : item list) : (unit, strin
     fs.append_file path text)
 ;;
 
-let is_new_section (sec : section) : bool =
-  let n = lower sec.name in
-  n = "newly detected" || n = "pending updates"
-;;
-
 (** StatusNew items from Newly-detected (+ Pending-updates when [extra]). *)
 let new_items ?(extra : bool = false) (sections : section list) : item list =
   List.concat_map
@@ -353,7 +348,7 @@ let run_add (e : env) ?(tools : Plugin.tool list = []) (ids : string list) : str
      | Some m -> Winget_parse.IdMap.iter (fun id _ -> Hashtbl.replace installed id true) m
      | None -> ());
     List.iter
-      (fun (a : app) ->
+      (fun (a : Dashboard.app) ->
          if a.pm = "winget" && a.name <> ""
          then Hashtbl.replace installed (lower a.name) true)
       s.apps;
@@ -421,7 +416,11 @@ let run_append
     then [ "  error: " ^ s.sources_error ]
     else (
       let dash =
-        build_sections ~run:(Some e.run) (to_dashboard_apps s.apps) sections s.info
+        Dashboard.build_sections
+          ~run:(Some e.run)
+          (to_dashboard_apps s.apps)
+          sections
+          s.info
       in
       let items = new_items ~extra:true dash in
       (* Registry rows are discovery-only: they stay in the table but
@@ -457,7 +456,11 @@ let run_append_new (e : env) ~(tools : Plugin.tool list) ?(os : string = Sys.os_
   then [ "  error: " ^ s.sources_error ]
   else (
     let dash =
-      build_sections ~run:(Some e.run) (to_dashboard_apps s.apps) sections s.info
+      Dashboard.build_sections
+        ~run:(Some e.run)
+        (to_dashboard_apps s.apps)
+        sections
+        s.info
     in
     let items = new_items dash in
     let keepable = List.filter (fun it -> it.typ <> Registry) items in
@@ -610,9 +613,11 @@ let run_export
     let keep pm = (only = [] || List.mem pm only) && not (List.mem pm except) in
     (* Registry rows are discovery-only: no stable id to write back. *)
     let reg_skipped =
-      List.filter (fun (a : app) -> a.pm = "registry" && keep a.pm) s.apps
+      List.filter (fun (a : Dashboard.app) -> a.pm = "registry" && keep a.pm) s.apps
     in
-    let apps = List.filter (fun (a : app) -> keep a.pm && a.pm <> "registry") s.apps in
+    let apps =
+      List.filter (fun (a : Dashboard.app) -> keep a.pm && a.pm <> "registry") s.apps
+    in
     let note =
       if reg_skipped = []
       then []
@@ -628,7 +633,7 @@ let run_export
       let sections =
         List.filter_map
           (fun pm ->
-             let apps = List.filter (fun (a : app) -> a.pm = pm) apps in
+             let apps = List.filter (fun (a : Dashboard.app) -> a.pm = pm) apps in
              match apps with
              | [] -> None
              | _ ->
@@ -636,7 +641,7 @@ let run_export
                  { name = pm
                  ; items =
                      List.map
-                       (fun (a : app) ->
+                       (fun (a : Dashboard.app) ->
                           { (make_item (Manifest.item_type_of_string a.pm) a.name) with
                             installed_version = a.version
                           })
@@ -653,7 +658,7 @@ let run_export
       | Error e -> [ "  error: " ^ e ]
       | Ok () ->
         let json_path = json_sibling output in
-        let winget_apps = List.filter (fun (a : app) -> a.pm = "winget") apps in
+        let winget_apps = List.filter (fun (a : Dashboard.app) -> a.pm = "winget") apps in
         let base = Printf.sprintf "wrote %s (%d apps)" output (List.length apps) in
         (* An empty Packages list violates the schema (minItems 1) and
            winget import would reject it, so the file is skipped instead. *)

@@ -417,7 +417,7 @@ let make_path_cache () =
   get, fun () -> cell := None
 ;;
 
-let cached_path, reset_path_cache = make_path_cache ()
+let cached_path, _ = make_path_cache ()
 
 (** Locate winget, downloading it when nothing resolves. A non-empty
     [~override_path] (the [# winget:] directive) is returned blindly: no

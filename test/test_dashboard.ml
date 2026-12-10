@@ -10,7 +10,7 @@ let winget_info rows =
     (fun acc (id, name, version, available) ->
        Winget_parse.IdMap.add
          (String.lowercase_ascii id)
-         Winget_parse.{ id; name; version; available }
+         { Winget_parse.id; name; version; available }
          acc)
     Winget_parse.IdMap.empty
     rows
@@ -24,7 +24,7 @@ let merge_basic () =
       }
     ]
   in
-  let apps = [ Dashboard.{ name = "Git.Git"; version = "2.47.1"; pm = "winget" } ] in
+  let apps = [ { Dashboard.name = "Git.Git"; version = "2.47.1"; pm = "winget" } ] in
   let info =
     winget_info [ "Git.Git", "Git", "2.47.1", "2.48.0"; "Other.App", "Other", "1.0", "" ]
   in
@@ -172,7 +172,7 @@ let basename_match () =
   (* scan name "bar" matches manifest "Foo.Bar" via basename candidate,
      carrying the scanned version into the trailing Installed section. *)
   let manifest = [ { name = "Tools"; items = [ item Winget "Foo.Bar" ] } ] in
-  let apps = [ Dashboard.{ name = "bar"; version = "1.0"; pm = "winget" } ] in
+  let apps = [ { Dashboard.name = "bar"; version = "1.0"; pm = "winget" } ] in
   let sections = Dashboard.build_sections apps manifest None in
   Alcotest.(check int) "one section" 1 (List.length sections);
   Alcotest.(check string) "installed last" "Installed" (List.nth sections 0).name;
@@ -215,7 +215,7 @@ let url_stem_match () =
   let manifest =
     [ { name = "Tools"; items = [ item Url "https://example.com/dl/widget-2.0.exe" ] } ]
   in
-  let apps = [ Dashboard.{ name = "widget-2.0"; version = "2.0"; pm = "manual" } ] in
+  let apps = [ { Dashboard.name = "widget-2.0"; version = "2.0"; pm = "manual" } ] in
   let sections = Dashboard.build_sections apps manifest None in
   Alcotest.(check string) "installed last" "Installed" (List.nth sections 0).name;
   let it = List.nth (List.nth sections 0).items 0 in
@@ -360,8 +360,8 @@ let upstream_all_pms () =
     ]
   in
   let apps =
-    [ Dashboard.{ name = "typescript"; version = "5.3.3"; pm = "npm" }
-    ; Dashboard.{ name = "prettier"; version = "3.1.0"; pm = "npm" }
+    [ { Dashboard.name = "typescript"; version = "5.3.3"; pm = "npm" }
+    ; { Dashboard.name = "prettier"; version = "3.1.0"; pm = "npm" }
     ]
   in
   let upstream_ver _ = function
@@ -402,9 +402,9 @@ let upstream_self_pin () =
     ]
   in
   let apps =
-    [ Dashboard.{ name = "tool"; version = "1.0.0"; pm = "github" }
-    ; Dashboard.{ name = "proj"; version = "1.0.0"; pm = "gitlab" }
-    ; Dashboard.{ name = "r"; version = "3.0.0"; pm = "forgejo" }
+    [ { Dashboard.name = "tool"; version = "1.0.0"; pm = "github" }
+    ; { Dashboard.name = "proj"; version = "1.0.0"; pm = "gitlab" }
+    ; { Dashboard.name = "r"; version = "3.0.0"; pm = "forgejo" }
     ]
   in
   let upstream_ver prov repo =
@@ -432,7 +432,7 @@ let upstream_self_pin () =
   | _ -> Alcotest.fail "proj should be Installed"
 ;;
 
-let reg_app name version = Dashboard.{ name; version; pm = "registry" }
+let reg_app name version = { Dashboard.name; version; pm = "registry" }
 
 let reg_rescue () =
   (* "GitHub CLI 2.62.0" carries the token [cli], the manifest nick of
@@ -504,7 +504,7 @@ let curl_stays_manual () =
     [ { name = "tools"; items = [ item (Manifest.Curl spec) "-fsSL https://x/i | bash" ] }
     ]
   in
-  let apps = [ Dashboard.{ name = "bash"; version = "5.2"; pm = "npm" } ] in
+  let apps = [ { Dashboard.name = "bash"; version = "5.2"; pm = "npm" } ] in
   let sections = Dashboard.build_sections apps manifest None in
   match sections with
   | [ sec ] ->
