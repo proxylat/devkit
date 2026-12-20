@@ -4,32 +4,85 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      deps: ${{ steps.filter.outputs.deps }}
+      is_pr: ${{ steps.filter.outputs.is_pr }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          code=false; deps=false; is_pr=false
+          if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            is_pr=true
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            code=true; deps=true
+          else
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              case "$f" in
+                dune-project|*.opam|*.opam.locked) deps=true; code=true ;;
+                *.ml|*.mli|dune|*/dune|.ocamlformat) code=true ;;
+                *.md|LICENSE|docs/*|.github/*|.githooks/*|.gitignore) ;;
+                *) code=true ;;
+              esac
+            done < <(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          fi
+          {
+            echo "code=$code"
+            echo "deps=$deps"
+            echo "is_pr=$is_pr"
+          } >> "$GITHUB_OUTPUT"
+
   build:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.code == 'true' || needs.changes.outputs.deps == 'true')
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: opam-cache
         with:
           path: _opam
-          key: ${{ runner.os }}-opam-5.5.0-${{ hashFiles('devkit.opam') }}
+          key: ${{ runner.os }}-opam-5.5.0-${{ hashFiles('devkit.opam.locked', 'devkit.opam') }}
 
       - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
         with:
           ocaml-compiler: "5.5"
           cache: false
 
-      - run: opam install . --deps-only --with-test -y
+      - run: opam install . --deps-only --with-test -y --locked
       - run: dune build @fmt @runtest
       - run: dune build --profile release bin/main.exe
 
@@ -37,4 +90,23 @@ jobs:
         if: success() && steps.opam-cache.outputs.cache-hit != 'true'
         with:
           path: _opam
-          key: ${{ runner.os }}-opam-5.5.0-${{ hashFiles('devkit.opam') }}
+          key: ${{ runner.os }}-opam-5.5.0-${{ hashFiles('devkit.opam.locked', 'devkit.opam') }}
+
+  ci-gate:
+    if: always()
+    needs: [changes, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify required checks
+        env:
+          RES_CHANGES: ${{ needs.changes.result }}
+          RES_BUILD: ${{ needs.build.result }}
+        run: |
+          set -euo pipefail
+          for r in "$RES_CHANGES" "$RES_BUILD"; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "::error::Upstream job failed or was cancelled ($r)"; exit 1 ;;
+            esac
+          done

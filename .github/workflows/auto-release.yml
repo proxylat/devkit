@@ -11,8 +11,11 @@ jobs:
   detect:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write
+      attestations: write
       pull-requests: read
     outputs:
       should_release: ${{ steps.bump.outputs.should_release }}
@@ -62,20 +65,34 @@ jobs:
           PY
           )"
           next_tag="v${next_ver}"
-          if [ -f devkit.opam ] && grep -qE '^version:' devkit.opam; then
-            python3 - "$next_ver" <<'PY'
+          python3 - "$next_ver" <<'PY'
           import re, sys
           from pathlib import Path
-          p = Path("devkit.opam")
-          p.write_text(re.sub(r'(?m)^version:\s*"[^"]+"', f'version: "{sys.argv[1]}"', p.read_text(encoding="utf-8"), count=1), encoding="utf-8")
+
+          ver = sys.argv[1]
+          dp = Path("dune-project")
+          if dp.exists():
+              txt = dp.read_text(encoding="utf-8")
+              if re.search(r'(?m)^\(version\s+[^)]+\)', txt):
+                  txt = re.sub(r'(?m)^\(version\s+[^)]+\)', f'(version {ver})', txt, count=1)
+              else:
+                  txt = re.sub(r'(?m)^(\(name\s+[^)]+\))', rf'\1\n\n(version {ver})', txt, count=1)
+              dp.write_text(txt, encoding="utf-8")
+
+          opam = Path("devkit.opam")
+          if opam.exists():
+              txt = opam.read_text(encoding="utf-8")
+              if re.search(r'(?m)^version:\s*"[^"]+"', txt):
+                  txt = re.sub(r'(?m)^version:\s*"[^"]+"', f'version: "{ver}"', txt, count=1)
+              else:
+                  txt = re.sub(r'(?m)^(opam-version:\s*"[^"]+")', rf'\1\nversion: "{ver}"', txt, count=1)
+              opam.write_text(txt, encoding="utf-8")
           PY
-            git add devkit.opam
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet -- dune-project devkit.opam; then
+            git add dune-project devkit.opam
             git commit -m "release: ${next_tag} [skip ci]"
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           fi
           git tag -a "$next_tag" -m "release: ${next_tag}"
           git push origin main "$next_tag"
@@ -90,3 +107,5 @@ jobs:
       tag: ${{ needs.detect.outputs.next_tag }}
     permissions:
       contents: write
+      id-token: write
+      attestations: write

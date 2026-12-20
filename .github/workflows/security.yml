@@ -4,42 +4,104 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      deps: ${{ steps.filter.outputs.deps }}
+      workflows: ${{ steps.filter.outputs.workflows }}
+      is_pr: ${{ steps.filter.outputs.is_pr }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          code=false; deps=false; workflows=false; is_pr=false
+          if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            is_pr=true
+          fi
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            deps=true
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] || [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            code=true; deps=true; workflows=true
+          else
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              case "$f" in
+                .github/workflows/*|.github/dependabot.yml) workflows=true ;;
+                dune-project|*.opam|*.opam.locked|osv-scanner.toml) deps=true; code=true ;;
+                *.md|LICENSE|docs/*|.gitignore) ;;
+                *) code=true ;;
+              esac
+            done < <(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          fi
+          {
+            echo "code=$code"
+            echo "deps=$deps"
+            echo "workflows=$workflows"
+            echo "is_pr=$is_pr"
+          } >> "$GITHUB_OUTPUT"
+
   gitleaks:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   trufflehog:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
           extra_args: --results=verified,unknown --fail-on-scan-errors --no-ignore-tag
 
   osv-scanner:
+    needs: changes
+    if: github.event_name == 'schedule' || (needs.changes.outputs.is_pr == 'true' && needs.changes.outputs.deps == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Check for lockfiles
         id: lockfiles
         run: |
-          if [ -n "$(find . -maxdepth 3 \( -name 'package-lock.json' -o -name 'Gemfile.lock' -o -name 'Cargo.lock' -o -name 'opam.locked' -o -name 'uv.lock' -o -name 'poetry.lock' -o -name 'go.sum' -o -name 'pnpm-lock.yaml' -o -name 'yarn.lock' \) -not -path './.git/*' -not -path './node_modules/*' -not -path './vendor/*' -not -path './_build/*')" ]; then
+          if [ -n "$(find . -maxdepth 3 \( -name 'package-lock.json' -o -name 'Gemfile.lock' -o -name 'Cargo.lock' -o -name '*.opam.locked' -o -name 'uv.lock' -o -name 'poetry.lock' -o -name 'go.sum' -o -name 'pnpm-lock.yaml' -o -name 'yarn.lock' \) -not -path './.git/*' -not -path './node_modules/*' -not -path './vendor/*' -not -path './_build/*')" ]; then
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
             echo "found=false" >> "$GITHUB_OUTPUT"
@@ -49,45 +111,73 @@ jobs:
         uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
 
   semgrep:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/pipx
+            ~/.local/bin
+          key: pipx-semgrep-1.188.0-${{ runner.os }}
       - name: Run semgrep
         run: |
-          pipx install 'semgrep==1.188.0'
-          semgrep --config auto --metrics off --disable-version-check --disable-nosem --error .
+          export PATH="$HOME/.local/bin:$PATH"
+          command -v semgrep >/dev/null 2>&1 || pipx install 'semgrep==1.188.0'
+          semgrep --config p/default --metrics off --disable-version-check --disable-nosem --error .
 
   zizmor:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && needs.changes.outputs.workflows == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Run zizmor
-        run: |
-          pipx install 'zizmor==1.33.1'
-          zizmor --no-progress --persona=pedantic --min-severity=medium --min-confidence=medium --strict-collection .
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          persona: pedantic
+          min-severity: medium
+          min-confidence: medium
+          strict-collection: true
 
   pinact:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && needs.changes.outputs.workflows == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/bin
+          key: go-pinact-5.0.2-${{ runner.os }}
       - name: Run pinact
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          curl -fsSL https://github.com/suzuki-shunsuke/pinact/releases/download/v5.0.2/pinact_linux_amd64.tar.gz \
-            | tar -xz -C /usr/local/bin pinact
-          pinact run --fix=false --no-api
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          command -v pinact >/dev/null 2>&1 || go install github.com/suzuki-shunsuke/pinact/v5/cmd/pinact@v5.0.2
+          pinact run --fix=false --verify-comment
 
   policy:
-    if: github.actor != 'dependabot[bot]'
+    if: github.event_name != 'schedule' && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Check Co-authored-by, diff size, and subject style
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -126,3 +216,28 @@ jobs:
               print(f"::warning::Change touches {loc} lines (>=500 LOC); consider splitting.")
           sys.exit(1 if failed else 0)
           PY
+
+  ci-gate:
+    if: always()
+    needs: [changes, gitleaks, trufflehog, osv-scanner, semgrep, zizmor, pinact, policy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify required checks
+        env:
+          RES_CHANGES: ${{ needs.changes.result }}
+          RES_GITLEAKS: ${{ needs.gitleaks.result }}
+          RES_TRUFFLEHOG: ${{ needs.trufflehog.result }}
+          RES_OSV: ${{ needs.osv-scanner.result }}
+          RES_SEMGREP: ${{ needs.semgrep.result }}
+          RES_ZIZMOR: ${{ needs.zizmor.result }}
+          RES_PINACT: ${{ needs.pinact.result }}
+          RES_POLICY: ${{ needs.policy.result }}
+        run: |
+          set -euo pipefail
+          for r in "$RES_CHANGES" "$RES_GITLEAKS" "$RES_TRUFFLEHOG" "$RES_OSV" "$RES_SEMGREP" "$RES_ZIZMOR" "$RES_PINACT" "$RES_POLICY"; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "::error::Upstream job failed or was cancelled ($r)"; exit 1 ;;
+            esac
+          done
