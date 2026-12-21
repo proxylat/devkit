@@ -5,6 +5,14 @@ type spawn = string -> string list -> string * bool
 (** Real backend on top of [Unix.open_process_args_in]. *)
 val real_spawn : spawn
 
+(** Same as {!spawn} but feeds its third argument to the child's stdin
+    first (closed before reading output). For piping one tool into
+    another without a shell. *)
+type spawn_in = string -> string list -> string -> string * bool
+
+(** Real backend for {!spawn_in}. *)
+val real_spawn_in : spawn_in
+
 (** Injected OS surface. Tests fake the filesystem/spawns; production uses
     {!real_io}. *)
 type io =

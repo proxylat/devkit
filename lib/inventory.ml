@@ -7,6 +7,9 @@
     - pipx versions lose their trailing comma.
     - cargo versions lose the ["vX.Y.Z:"] trailing colon.
     - uv ([uv tool list]) scans like pipx.
+    - pacman ([pacman -Qe]): [name version] rows.
+    - apt ([apt list --installed]): [name/repo version …] rows; the
+      [Listing...] header and [,automatic] dependency rows are skipped.
     - registry ([reg query … /s]): entries split on blank lines;
       [DisplayName] without [DisplayVersion] keeps [""]; entries without
       [DisplayName] and non-string value types are skipped; multi-word
@@ -146,6 +149,44 @@ let parse_cargo (output : string) : app list =
     (lines_of output)
 ;;
 
+(** [pacman -Qe]: [name version] rows, versions never hold spaces. *)
+let parse_pacman (output : string) : app list =
+  List.filter_map
+    (fun raw ->
+       match fields (String.trim raw) with
+       | name :: ver :: _ when name <> "" && ver <> "" ->
+         Some { name; version = ver; pm = "pacman" }
+       | _ -> None)
+    (lines_of output)
+;;
+
+(** [apt list --installed]: [name/repo version arch [flags]] rows.
+    The [Listing...] header and [,automatic] dependency rows are
+    skipped, so exports hold only manually installed packages and a
+    restore never flips auto-installed flags. *)
+let parse_apt (output : string) : app list =
+  List.filter_map
+    (fun raw ->
+       let line = String.trim raw in
+       if
+         line = ""
+         || Strutil.contains_substring "Listing" line
+         || Strutil.contains_substring "automatic" line
+       then None
+       else (
+         match fields line with
+         | first :: ver :: _ ->
+           (match String.index_opt first '/' with
+            | None -> None
+            | Some i ->
+              let name = String.sub first 0 i in
+              if name = "" || ver = ""
+              then None
+              else Some { name; version = ver; pm = "apt" })
+         | _ -> None))
+    (lines_of output)
+;;
+
 (** [reg query <key> /s]: one app per [DisplayName] ([pm] =
     ["registry"]). Key headers and value types ride along ignored: only
     string ([REG_SZ]/[REG_EXPAND_SZ]) [DisplayName]/[DisplayVersion]
@@ -194,7 +235,7 @@ let parse_winget (output : string) : app list =
   |> List.sort (fun a b -> String.compare a.name b.name)
 ;;
 
-(** The five built-ins as plugin entries, so custom tools and built-ins
+(** The seven built-ins as plugin entries, so custom tools and built-ins
     share one type: scan programs, row parsers and install/upgrade
     templates in one place. Scan order is the list order. winget keeps
     its memoized-fetch path in {!scan_all} (a raw [run] would spawn a
@@ -243,6 +284,32 @@ let cargo_tool : Plugin.tool =
   }
 ;;
 
+(** Explicitly installed only ([-Qe]); dependencies stay out so a
+    restore replays intent, not the solver's closure. Foreign (AUR)
+    rows export by name and fail at restore with pacman's own
+    "target not found" — honest per-row errors, no silent drops. *)
+let pacman_tool : Plugin.tool =
+  { name = "pacman"
+  ; prog = "pacman"
+  ; list_args = [ "-Qe" ]
+  ; install = Some [ "pacman"; "-S"; "--needed"; "--noconfirm"; "{id}" ]
+  ; upgrade = Some [ "pacman"; "-S"; "--noconfirm"; "{id}" ]
+  ; parse = parse_pacman
+  }
+;;
+
+(** Manually installed only (automatic deps skipped in {!parse_apt}).
+    Restore via [apt-get install] replays the same set. *)
+let apt_tool : Plugin.tool =
+  { name = "apt"
+  ; prog = "apt"
+  ; list_args = [ "list"; "--installed" ]
+  ; install = Some [ "apt-get"; "install"; "-y"; "{id}" ]
+  ; upgrade = Some [ "apt-get"; "install"; "-y"; "{id}" ]
+  ; parse = parse_apt
+  }
+;;
+
 let winget_tool : Plugin.tool =
   { name = "winget"
   ; prog = "winget"
@@ -273,15 +340,16 @@ let winget_tool : Plugin.tool =
 
 (** All built-ins in scan order. *)
 let built_ins : Plugin.tool list =
-  [ winget_tool; npm_tool; pipx_tool; uv_tool; cargo_tool ]
+  [ winget_tool; npm_tool; pipx_tool; uv_tool; cargo_tool; pacman_tool; apt_tool ]
 ;;
 
 (** Names that custom tools may not take (shadowing would silently
     change a built-in scan). [registry] is reserved although it scans
     bespoke (three hives, one sweep): a custom tool under that name
-    would hijack the sources toggle and the install skip. *)
+    would hijack the sources toggle and the install skip. [curl] is
+    reserved although it never scans: the row kind owns the prefix. *)
 let reserved_names : string list =
-  "registry" :: List.map (fun (t : Plugin.tool) -> t.name) built_ins
+  "registry" :: "curl" :: List.map (fun (t : Plugin.tool) -> t.name) built_ins
 ;;
 
 (** Run one plugin tool: missing binary (or failure) means skipped, as
@@ -353,7 +421,7 @@ let time_src (label : string) (f : unit -> 'a) : 'a =
 ;;
 
 (** Full scan order follows [sources]: winget, npm, pipx, uv, cargo,
-    registry, then [extra] custom tools in file order — each slotted
+    pacman, apt, registry, then [extra] custom tools in file order — each slotted
     where its name appears (unknown names are ignored here; {!App}
     rejects them before the scan starts). The winget fetch runs on its
     own domain while the rest scan in parallel, so startup costs
@@ -390,7 +458,7 @@ let scan_all
   let tool_of name =
     List.find_opt
       (fun (t : Plugin.tool) -> t.name = name)
-      ([ npm_tool; pipx_tool; uv_tool; cargo_tool ] @ extra)
+      ([ npm_tool; pipx_tool; uv_tool; cargo_tool; pacman_tool; apt_tool ] @ extra)
   in
   let tools = List.filter_map tool_of sources in
   let tool_apps =

@@ -103,13 +103,14 @@ let selected (s : state) : entry option = List.nth_opt s.entries s.cursor
 
 (** What Enter does on the cursor row: installable statuses run the
     installer; Url rows always open the link; installed or manual forge
-    rows (GitHub, GitLab, Forgejo) open the repo page; registry rows are
-    discovery-only, so Enter never acts on them; anything else is a
-    no-op. [Do_open] carries the row item for reporting plus the URL
-    to open. *)
+    rows (GitHub, GitLab, Forgejo) open the repo page; curl rows run
+    the fetch-and-pipe command; registry rows are discovery-only, so
+    Enter never acts on them; anything else is a no-op. [Do_open]
+    carries the row item for reporting plus the URL to open. *)
 type enter =
   | Do_install of item
   | Do_open of item * string
+  | Do_run of item
   | Do_nothing
 
 let enter_action (s : state) : enter =
@@ -119,6 +120,7 @@ let enter_action (s : state) : enter =
     let it = e.item in
     (match it.typ, it.status with
      | Manifest.Registry, _ -> Do_nothing
+     | Manifest.Curl _, _ -> Do_run it
      | _, (NeedsUpdate | NotFound) -> Do_install it
      | Manifest.Url, _ -> Do_open (it, it.value)
      | Manifest.GitHub, _ -> Do_open (it, Install.repo_page it.value)
@@ -288,9 +290,10 @@ let apply_outcome (s : state) (value : string) (o : Install.outcome) : state =
   let status =
     match o.Install.status with
     | Install.Installed | Install.Updated -> Installed
-    | Install.Opened ->
-      (* Opening a link changes nothing about the row: keep whatever it
-         showed, so Enter on an installed URL keeps its green check. *)
+    | Install.Opened | Install.Ran ->
+      (* Opening a link or running a curl pipe changes nothing about
+         the row: keep whatever it showed, so Enter on an installed
+         URL keeps its green check. *)
       (match selected s with
        | Some e when e.item.value = value -> e.item.status
        | _ -> Manual)

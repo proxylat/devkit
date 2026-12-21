@@ -208,6 +208,24 @@ let scan_tool () =
   | Ok _ -> Alcotest.fail "expected exactly one tool"
 ;;
 
+let default_paths_no_local () =
+  let prev = Sys.getenv_opt "DEVKIT_TRUST_LOCAL_TOOLS" in
+  Fun.protect
+    ~finally:(fun () ->
+      Unix.putenv "DEVKIT_TRUST_LOCAL_TOOLS" (Option.value prev ~default:""))
+    (fun () ->
+       Unix.putenv "DEVKIT_TRUST_LOCAL_TOOLS" "";
+       Alcotest.(check bool)
+         "no relative tools.sexp by default"
+         false
+         (List.mem "tools.sexp" (Plugin.default_paths ()));
+       Unix.putenv "DEVKIT_TRUST_LOCAL_TOOLS" "1";
+       Alcotest.(check bool)
+         "local tools.sexp opted in"
+         true
+         (List.mem "tools.sexp" (Plugin.default_paths ())))
+;;
+
 let () =
   Alcotest.run
     "plugin"
@@ -234,6 +252,7 @@ let () =
         ; Alcotest.test_case "reserved" `Quick merge_reserved
         ; Alcotest.test_case "find" `Quick find_case
         ; Alcotest.test_case "scan_tool" `Quick scan_tool
+        ; Alcotest.test_case "default_paths" `Quick default_paths_no_local
         ] )
     ]
 ;;

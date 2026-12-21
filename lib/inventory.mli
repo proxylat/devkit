@@ -4,6 +4,8 @@ val parse_npm : string -> Dashboard.app list
 val parse_pipx : string -> Dashboard.app list
 val parse_uv : string -> Dashboard.app list
 val parse_cargo : string -> Dashboard.app list
+val parse_pacman : string -> Dashboard.app list
+val parse_apt : string -> Dashboard.app list
 val parse_winget : string -> Dashboard.app list
 val parse_reg : string -> Dashboard.app list
 
@@ -22,7 +24,7 @@ val scan_all
   -> unit
   -> Dashboard.app list
 
-(** The five built-ins as plugin entries (scan order). *)
+(** The seven built-ins as plugin entries (scan order). *)
 val built_ins : Plugin.tool list
 
 (** Names custom tools may not take. *)

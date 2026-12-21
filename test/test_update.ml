@@ -48,7 +48,7 @@ let npm_failures_empty () =
 let pypi_json v = Printf.sprintf {|{"info":{"version":%S}}|} v
 
 let pypi_newer () =
-  let fetch ?timeout_s url _ =
+  let fetch ?timeout_s _url _ =
     Alcotest.(check (option int)) "15s timeout" (Some 15) timeout_s;
     Ok (pypi_json "24.0")
   in

@@ -10,7 +10,7 @@ let real_fs : App.fs =
   { read_file =
       (fun path ->
         try
-          let ic = open_in path in
+          let ic = open_in_bin path in
           let n = in_channel_length ic in
           let s = really_input_string ic n in
           close_in ic;
@@ -29,7 +29,7 @@ let real_fs : App.fs =
   ; write_file =
       (fun path text ->
         try
-          let oc = open_out path in
+          let oc = open_out_bin path in
           output_string oc text;
           close_out oc;
           Ok ()
@@ -132,7 +132,10 @@ let export_cmd =
     Cmdliner.Arg.(
       value
       & opt (list string) []
-      & info [ "only" ] ~docv:"PM,..." ~doc:"export only these package managers")
+      & info
+          [ "only" ]
+          ~docv:"PM,..."
+          ~doc:"export only these package managers ('all' = every source)")
   in
   let except =
     Cmdliner.Arg.(

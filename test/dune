@@ -25,12 +25,14 @@
 (test
  (name test_zipx)
  (libraries devkit alcotest unix)
- (deps (source_tree fixtures)))
+ (deps
+  (source_tree fixtures)))
 
 (test
  (name test_bootstrap)
  (libraries devkit alcotest unix)
- (deps (source_tree fixtures)))
+ (deps
+  (source_tree fixtures)))
 
 (test
  (name test_install)

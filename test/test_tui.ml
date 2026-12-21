@@ -133,6 +133,57 @@ let enter_registry_noop () =
   | _ -> Alcotest.fail "registry rows are not actionable"
 ;;
 
+let curl_value = "-fsSL https://example.com/i | bash"
+
+let curl_item status =
+  litem
+    (Manifest.Curl
+       { Manifest.flags = [ "-fsSL" ]
+       ; url = "https://example.com/i"
+       ; shell = Some "bash"
+       })
+    status
+    curl_value
+;;
+
+let enter_curl_runs () =
+  (* Manual curl rows run; NotFound curl rows run too, proving the Curl
+     arm precedes the installable-status arm. *)
+  let act it =
+    Tui.enter_action
+      (Tui.make [ { Manifest.name = "t"; items = [ it ] } ] ~height:10 ~width:80)
+  in
+  (match act (curl_item Manifest.Manual) with
+   | Tui.Do_run it -> Alcotest.(check string) "row kept" curl_value it.Manifest.value
+   | _ -> Alcotest.fail "manual curl runs");
+  match act (curl_item Manifest.NotFound) with
+  | Tui.Do_run _ -> ()
+  | _ -> Alcotest.fail "notfound curl runs, not installs"
+;;
+
+let run_keeps_status () =
+  (* Running a pipe changes nothing about the row, like opening a link. *)
+  let s =
+    Tui.make
+      [ { Manifest.name = "t"; items = [ curl_item Manifest.Manual ] } ]
+      ~height:10
+      ~width:80
+  in
+  let s =
+    Tui.apply_outcome
+      s
+      curl_value
+      { Install.value = curl_value; status = Install.Ran; warnings = [] }
+  in
+  (match Tui.selected s with
+   | Some e ->
+     (match e.Tui.item.Manifest.status with
+      | Manifest.Manual -> ()
+      | _ -> Alcotest.fail "run keeps manual")
+   | None -> Alcotest.fail "no selection");
+  Alcotest.(check (option string)) "logs ran" (Some (curl_value ^ ": ran")) s.Tui.message
+;;
+
 let open_keeps_status () =
   (* Opening a link must not demote an installed row to manual. *)
   let s =
@@ -368,6 +419,7 @@ let () =
         ; Alcotest.test_case "notfound" `Quick enter_notfound
         ; Alcotest.test_case "opens links" `Quick enter_opens_links
         ; Alcotest.test_case "registry noop" `Quick enter_registry_noop
+        ; Alcotest.test_case "curl runs" `Quick enter_curl_runs
         ] )
     ; ( "outcome"
       , [ Alcotest.test_case "success" `Quick apply_success
@@ -376,6 +428,7 @@ let () =
         ; Alcotest.test_case "log lines" `Quick log_lines_appends
         ; Alcotest.test_case "failure logs reason" `Quick apply_failure_logs_reason
         ; Alcotest.test_case "open keeps status" `Quick open_keeps_status
+        ; Alcotest.test_case "run keeps status" `Quick run_keeps_status
         ; Alcotest.test_case "end state green" `Quick apply_to_sections_reflects_session
         ; Alcotest.test_case "remake keeps session" `Quick remake_keeps_session
         ; Alcotest.test_case "set message" `Quick set_message

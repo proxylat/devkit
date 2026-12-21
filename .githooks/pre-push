@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "${LAB_CHECK_ACTIVE:-0}" != "1" ] && command -v lab-check >/dev/null 2>&1; then
+  exec lab-check --full
+fi
+
+if command -v opam >/dev/null 2>&1; then
+  eval "$(opam env)"
+fi
+dune build @fmt @runtest
+dune build --profile release bin/main.exe

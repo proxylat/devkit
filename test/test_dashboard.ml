@@ -10,7 +10,7 @@ let winget_info rows =
     (fun acc (id, name, version, available) ->
        Winget_parse.IdMap.add
          (String.lowercase_ascii id)
-         Winget_parse.{ id; name; version; available }
+         { Winget_parse.id; name; version; available }
          acc)
     Winget_parse.IdMap.empty
     rows
@@ -24,7 +24,7 @@ let merge_basic () =
       }
     ]
   in
-  let apps = [ Dashboard.{ name = "Git.Git"; version = "2.47.1"; pm = "winget" } ] in
+  let apps = [ { Dashboard.name = "Git.Git"; version = "2.47.1"; pm = "winget" } ] in
   let info =
     winget_info [ "Git.Git", "Git", "2.47.1", "2.48.0"; "Other.App", "Other", "1.0", "" ]
   in
@@ -57,10 +57,11 @@ let merge_basic () =
   | _ -> Alcotest.fail "github should be Manual"
 ;;
 
-let winget_artifact_dropped () =
+let winget_section_kept () =
   let manifest = [ { name = "winget"; items = [ item Winget "Foo.Bar" ] } ] in
   let sections = Dashboard.build_sections [] manifest None in
-  Alcotest.(check int) "dropped" 0 (List.length sections)
+  Alcotest.(check int) "one section" 1 (List.length sections);
+  Alcotest.(check string) "name" "winget" (List.hd sections).name
 ;;
 
 let show_fallback () =
@@ -171,7 +172,7 @@ let basename_match () =
   (* scan name "bar" matches manifest "Foo.Bar" via basename candidate,
      carrying the scanned version into the trailing Installed section. *)
   let manifest = [ { name = "Tools"; items = [ item Winget "Foo.Bar" ] } ] in
-  let apps = [ Dashboard.{ name = "bar"; version = "1.0"; pm = "winget" } ] in
+  let apps = [ { Dashboard.name = "bar"; version = "1.0"; pm = "winget" } ] in
   let sections = Dashboard.build_sections apps manifest None in
   Alcotest.(check int) "one section" 1 (List.length sections);
   Alcotest.(check string) "installed last" "Installed" (List.nth sections 0).name;
@@ -214,7 +215,7 @@ let url_stem_match () =
   let manifest =
     [ { name = "Tools"; items = [ item Url "https://example.com/dl/widget-2.0.exe" ] } ]
   in
-  let apps = [ Dashboard.{ name = "widget-2.0"; version = "2.0"; pm = "manual" } ] in
+  let apps = [ { Dashboard.name = "widget-2.0"; version = "2.0"; pm = "manual" } ] in
   let sections = Dashboard.build_sections apps manifest None in
   Alcotest.(check string) "installed last" "Installed" (List.nth sections 0).name;
   let it = List.nth (List.nth sections 0).items 0 in
@@ -359,8 +360,8 @@ let upstream_all_pms () =
     ]
   in
   let apps =
-    [ Dashboard.{ name = "typescript"; version = "5.3.3"; pm = "npm" }
-    ; Dashboard.{ name = "prettier"; version = "3.1.0"; pm = "npm" }
+    [ { Dashboard.name = "typescript"; version = "5.3.3"; pm = "npm" }
+    ; { Dashboard.name = "prettier"; version = "3.1.0"; pm = "npm" }
     ]
   in
   let upstream_ver _ = function
@@ -401,9 +402,9 @@ let upstream_self_pin () =
     ]
   in
   let apps =
-    [ Dashboard.{ name = "tool"; version = "1.0.0"; pm = "github" }
-    ; Dashboard.{ name = "proj"; version = "1.0.0"; pm = "gitlab" }
-    ; Dashboard.{ name = "r"; version = "3.0.0"; pm = "forgejo" }
+    [ { Dashboard.name = "tool"; version = "1.0.0"; pm = "github" }
+    ; { Dashboard.name = "proj"; version = "1.0.0"; pm = "gitlab" }
+    ; { Dashboard.name = "r"; version = "3.0.0"; pm = "forgejo" }
     ]
   in
   let upstream_ver prov repo =
@@ -431,7 +432,7 @@ let upstream_self_pin () =
   | _ -> Alcotest.fail "proj should be Installed"
 ;;
 
-let reg_app name version = Dashboard.{ name; version; pm = "registry" }
+let reg_app name version = { Dashboard.name; version; pm = "registry" }
 
 let reg_rescue () =
   (* "GitHub CLI 2.62.0" carries the token [cli], the manifest nick of
@@ -495,12 +496,33 @@ let reg_orphan_suppressed () =
   | _ -> Alcotest.fail "covered orphan should not duplicate"
 ;;
 
+let curl_stays_manual () =
+  (* A scan hit on the shell word must not rescue a curl row: its
+     candidates are empty, so it stays Manual. *)
+  let spec = Manifest.{ flags = [ "-fsSL" ]; url = "https://x/i"; shell = Some "bash" } in
+  let manifest =
+    [ { name = "tools"; items = [ item (Manifest.Curl spec) "-fsSL https://x/i | bash" ] }
+    ]
+  in
+  let apps = [ { Dashboard.name = "bash"; version = "5.2"; pm = "npm" } ] in
+  let sections = Dashboard.build_sections apps manifest None in
+  match sections with
+  | [ sec ] ->
+    (match sec.items with
+     | [ it ] ->
+       (match it.status with
+        | Manual -> ()
+        | _ -> Alcotest.fail "curl row stays Manual")
+     | _ -> Alcotest.fail "expected one item")
+  | _ -> Alcotest.fail "expected one section"
+;;
+
 let () =
   Alcotest.run
     "dashboard"
     [ ( "merge"
       , [ Alcotest.test_case "basic" `Quick merge_basic
-        ; Alcotest.test_case "winget artifact dropped" `Quick winget_artifact_dropped
+        ; Alcotest.test_case "winget section kept" `Quick winget_section_kept
         ; Alcotest.test_case "show fallback" `Quick show_fallback
         ; Alcotest.test_case "show fallback many" `Quick show_fallback_many
         ; Alcotest.test_case "basename match" `Quick basename_match
@@ -520,6 +542,7 @@ let () =
         ; Alcotest.test_case "registry orphan suppressed" `Quick reg_orphan_suppressed
         ; Alcotest.test_case "PATH probe rescue" `Quick path_probe_rescue
         ; Alcotest.test_case "PATH probe miss" `Quick path_probe_miss
+        ; Alcotest.test_case "curl stays manual" `Quick curl_stays_manual
         ] )
     ; ( "render"
       , [ Alcotest.test_case "exact fixture" `Quick render_fixture

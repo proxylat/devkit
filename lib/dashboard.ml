@@ -77,9 +77,11 @@ let candidates (it : item) : string list =
     | Url ->
       let file = cut_at [ '?'; '#' ] (after_last [ '/'; '\\' ] v) in
       [ file; strip_ext file ]
-    | Registry ->
+    | Registry | Curl _ ->
       (* Display names carry spaces and never match scan keys or PATH
-         entries; the token rescue below handles them. *)
+         entries; the token rescue below handles them. Curl values are
+         shell words, not ids: a full-value scan would hit junk like
+         "curl:-fssl". *)
       []
     | Winget | GitHub | GitLab _ | Forgejo _ | Pm _ -> [ after_last [ '.'; '/'; '\\' ] v ]
   in
@@ -102,6 +104,7 @@ let toks_of_words (s : string) : string list =
 let nick (it : item) : string =
   match it.typ with
   | Url -> strip_ext (cut_at [ '?'; '#' ] (after_last [ '/'; '\\' ] it.value))
+  | Curl _ -> ""
   | _ -> after_last [ '.'; '/'; '\\' ] it.value
 ;;
 
@@ -116,8 +119,6 @@ let subset (small : string list) (big : string list) : bool =
     3. The manifest sections minus their updated and installed items.
     4. "Installed": the manifest items already at their latest version,
        trailing the table so the run ends on green.
-    A manifest section literally named "winget" is dropped (it is a
-    leftover artifact, never real content).
 
     Rows with an [upstream] pin — plus forge rows (GitHub, GitLab,
     Forgejo), self-pinned to their own id — compare against the
@@ -137,7 +138,9 @@ let build_sections
   let scan_lookup : (string, app) Hashtbl.t = Hashtbl.create 64 in
   (* [apps] arrives in sources order; earliest source wins ties, so the
      manifest's order picks the label. *)
-  List.iter (fun a -> Hashtbl.replace scan_lookup (lower a.name) a) (List.rev apps);
+  List.iter
+    (fun (a : app) -> Hashtbl.replace scan_lookup (lower a.name) a)
+    (List.rev apps);
   (* Registry word index for the token rescue below. *)
   let reg_idx : (string list * app) list =
     List.filter_map
@@ -197,7 +200,7 @@ let build_sections
                            }
                          else { it with status = Installed }
                        | None -> { it with status = NotFound })
-                    | GitHub | GitLab _ | Forgejo _ | Url | Pm _ | Registry ->
+                    | GitHub | GitLab _ | Forgejo _ | Url | Pm _ | Registry | Curl _ ->
                       { it with status = Manual }
                   in
                   let it =
@@ -466,9 +469,7 @@ let build_sections
   if done_items <> []
   then
     sections := !sections @ [ { name = "Installed"; items = (done_items : item list) } ];
-  List.filter
-    (fun (sec : section) -> String.lowercase_ascii sec.name <> "winget")
-    !sections
+  !sections
 ;;
 
 (** Plain-text dashboard, copyable with the terminal's native scroll.

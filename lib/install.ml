@@ -22,6 +22,7 @@ type status =
   | Installed
   | Updated
   | Opened
+  | Ran
   | Skipped of string
   | Failed of string
 
@@ -29,6 +30,7 @@ let status_to_string = function
   | Installed -> "installed"
   | Updated -> "updated"
   | Opened -> "opened"
+  | Ran -> "ran"
   | Skipped _ -> "skip"
   | Failed _ -> "error"
 ;;
@@ -46,6 +48,7 @@ let fail ?(warnings = []) value msg = { value; status = Failed msg; warnings }
 type deps =
   { winget : unit -> string
   ; spawn : Bootstrap.spawn
+  ; spawn_in : Bootstrap.spawn_in
   ; open_browser : string -> (unit, string) result
   ; latest_release : Provider.t -> string -> (Gh.release, string) result
   ; download : url:string -> (string, string) result
@@ -295,9 +298,29 @@ let install_plugin (d : deps) (t : Plugin.tool) (id : string) (update : bool) : 
         | out, false -> fail id (t.name ^ " " ^ kind ^ " failed: " ^ String.trim out)))
 ;;
 
+(** Run a [curl:] row: spawn curl with the manifest flags and url, and
+    when the row names a shell, feed curl's stdout to the shell's stdin
+    via {!Bootstrap.spawn_in}. No shell parses the spawn: dashboard
+    truth, not shell truth. Re-parses the value defensively (manifest
+    rows from other paths may not have passed the classifier). *)
+let install_curl (d : deps) (value : string) : outcome =
+  match Manifest.parse_curl value with
+  | Error form -> fail value ("bad curl row, want " ^ form)
+  | Ok (spec, _) ->
+    let out, ok = d.spawn "curl" (spec.flags @ [ spec.url ]) in
+    if not ok
+    then fail value "curl failed"
+    else (
+      match spec.shell with
+      | None -> succeed value Ran
+      | Some shell ->
+        let _, ok = d.spawn_in shell [] out in
+        if ok then succeed value Ran else fail value (shell ^ " failed"))
+;;
+
 (** Dispatch an install/update for one manifest entry. [kind] is one of
-    ["winget"], ["github"], ["gitlab"], ["forgejo"], ["url"], a plugin
-    tool name, or anything else (a skip). winget keeps its special path
+    ["winget"], ["github"], ["gitlab"], ["forgejo"], ["url"], ["curl"],
+    a plugin tool name, or anything else (a skip). winget keeps its special path
     (already-installed readings); its plugin entry only documents the
     equivalent command. A non-empty [upstream] diverts winget, github,
     gitlab, forgejo, and plugin rows to the vendor's release instead of
@@ -343,6 +366,7 @@ let install
     (match d.open_browser value with
      | Ok () -> succeed value Opened
      | Error e -> fail value e)
+  | "curl" -> install_curl d value
   | other ->
     if upstream <> ""
     then (
@@ -377,6 +401,7 @@ let real_deps
   ; download = (fun ~url -> Hash.download_and_verify fetch Hash.No_expected url)
   ; fetch
   ; run_installer = run_installer Bootstrap.real_spawn
+  ; spawn_in = Bootstrap.real_spawn_in
   ; lock_load =
       (fun () ->
         match read_file Lockfile.filename with
